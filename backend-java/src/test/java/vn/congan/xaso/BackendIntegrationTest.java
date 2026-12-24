@@ -1,0 +1,103 @@
+package vn.congan.xaso;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import vn.congan.xaso.service.PiiMaskingService;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("local")
+class BackendIntegrationTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private ObjectMapper objectMapper;
+
+    @Autowired
+    private PiiMaskingService piiMaskingService;
+
+    @Test
+    void piiMaskingShouldHideAndRestoreSensitiveData() {
+        String raw = "Kiểm tra ông Nguyễn Văn An, CCCD 079095001234, SĐT 0909123456 không đăng ký tạm trú.";
+        var masked = piiMaskingService.mask(raw);
+
+        assertThat(masked.maskedText()).doesNotContain("079095001234");
+        assertThat(masked.maskedText()).doesNotContain("0909123456");
+        assertThat(masked.maskedText()).doesNotContain("Nguyễn Văn An");
+        assertThat(masked.maskedText()).contains("[CCCD_1]").contains("[SDT_1]").contains("[HOTEN_1]");
+
+        String restored = piiMaskingService.unmask(masked.maskedText(), masked.tokenToOriginal());
+        assertThat(restored).isEqualTo(raw);
+    }
+
+    @Test
+    void citizenRagShouldCiteLawAndRefuseUnknownTopic() throws Exception {
+        mockMvc.perform(post("/api/public/assistant/ask")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"question\":\"Đăng ký tạm trú cần những giấy tờ gì?\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.citations[0].documentName").exists())
+                .andExpect(jsonPath("$.checklist[0]").exists());
+
+        mockMvc.perform(post("/api/public/assistant/ask")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"question\":\"Giá vàng thế giới ngày mai bao nhiêu?\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.citations").isEmpty());
+    }
+
+    @Test
+    void officerRbacAndDocxGenerationShouldWorkSecurely() throws Exception {
+        // 1. Dang nhap CSKV Khu pho 1 voi 2FA
+        String loginResp = mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"cskv1\",\"password\":\"Demo@123456\",\"otp\":\"123456\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.token").exists())
+                .andReturn().getResponse().getContentAsString();
+        String cskv1Token = objectMapper.readTree(loginResp).path("token").asText();
+
+        // 2. CSKV1 khong duoc goi API Audit Log cua Chi huy -> 403
+        mockMvc.perform(get("/api/commander/audit-logs")
+                        .header("Authorization", "Bearer " + cskv1Token))
+                .andExpect(status().isForbidden());
+
+        // 3. Trich xuat bieu mau voi PII Masking
+        String extractResp = mockMvc.perform(post("/api/officer/forms/extract")
+                        .header("Authorization", "Bearer " + cskv1Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"formType\":\"VPHC\",\"narrative\":\"Kiểm tra nhà trọ tại Khu phố 1 phát hiện ông Trần Văn Hùng, CCCD 079091009988, SĐT 0912345678 không đăng ký tạm trú.\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.maskedPromptSentToAi").value(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("079091009988"))))
+                .andExpect(jsonPath("$.citizenCccd").value("079091009988"))
+                .andReturn().getResponse().getContentAsString();
+
+        JsonNode draft = objectMapper.readTree(extractResp);
+        // 4. Xuat file .docx that
+        byte[] docx = mockMvc.perform(post("/api/officer/forms/generate-docx")
+                        .header("Authorization", "Bearer " + cskv1Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(draft)))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Type", org.hamcrest.Matchers.containsString("wordprocessingml.document")))
+                .andReturn().getResponse().getContentAsByteArray();
+
+        // File .docx hop le luon bat dau bang magic bytes PK (ZIP)
+        assertThat(docx.length).isGreaterThan(1000);
+        assertThat(docx[0]).isEqualTo((byte) 'P');
+        assertThat(docx[1]).isEqualTo((byte) 'K');
+    }
+}

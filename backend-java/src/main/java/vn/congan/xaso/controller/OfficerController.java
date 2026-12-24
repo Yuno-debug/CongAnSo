@@ -1,0 +1,313 @@
+package vn.congan.xaso.controller;
+
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+import vn.congan.xaso.entity.Area;
+import vn.congan.xaso.entity.CitizenReport;
+import vn.congan.xaso.entity.FieldLog;
+import vn.congan.xaso.entity.OfficerUser;
+import vn.congan.xaso.repository.AreaRepository;
+import vn.congan.xaso.repository.CitizenReportRepository;
+import vn.congan.xaso.repository.FieldLogRepository;
+import vn.congan.xaso.repository.OfficerUserRepository;
+import vn.congan.xaso.security.JwtAuthFilter.OfficerPrincipal;
+import vn.congan.xaso.service.*;
+
+import java.io.IOException;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+@RestController
+@RequestMapping("/api/officer")
+public class OfficerController {
+
+    private final LegalRagService legalRagService;
+    private final DocxFormService docxFormService;
+    private final CitizenReportRepository reportRepository;
+    private final FieldLogRepository fieldLogRepository;
+    private final AreaRepository areaRepository;
+    private final OfficerUserRepository officerUserRepository;
+    private final AuditLogService auditLogService;
+    private final AlertBroadcaster alertBroadcaster;
+
+    public OfficerController(LegalRagService legalRagService,
+                             DocxFormService docxFormService,
+                             CitizenReportRepository reportRepository,
+                             FieldLogRepository fieldLogRepository,
+                             AreaRepository areaRepository,
+                             OfficerUserRepository officerUserRepository,
+                             AuditLogService auditLogService,
+                             AlertBroadcaster alertBroadcaster) {
+        this.legalRagService = legalRagService;
+        this.docxFormService = docxFormService;
+        this.reportRepository = reportRepository;
+        this.fieldLogRepository = fieldLogRepository;
+        this.areaRepository = areaRepository;
+        this.officerUserRepository = officerUserRepository;
+        this.auditLogService = auditLogService;
+        this.alertBroadcaster = alertBroadcaster;
+    }
+
+    @GetMapping("/quick-questions")
+    public List<String> officerQuickQuestions() {
+        return List.of(
+                "Mức phạt không đăng ký tạm trú theo Nghị định 144/2021?",
+                "Trình tự tiếp nhận, xử lý ban đầu tố giác tin báo tội phạm?",
+                "Quy trình xử lý ban đầu vụ việc gây rối trật tự công cộng?",
+                "Thẩm quyền xử phạt của Trưởng Công an xã theo Điều 9 NĐ 144?"
+        );
+    }
+
+    @PostMapping("/assistant/ask")
+    public LegalRagService.RagAnswer askLegal(
+            @Valid @RequestBody PublicCitizenController.AskRequest req,
+            @AuthenticationPrincipal OfficerPrincipal principal,
+            HttpServletRequest httpReq) {
+        auditLogService.record(principal.username(), principal.role(), "ASK_LEGAL_AI", "rag",
+                "Tra cứu pháp luật nghiệp vụ (đã qua bộ lọc PII Masking)", httpReq);
+        return legalRagService.ask(req.question(), true);
+    }
+
+    @PostMapping("/forms/extract")
+    public DocxFormService.ExtractedFormDraft extractForm(
+            @Valid @RequestBody FormExtractRequest req,
+            @AuthenticationPrincipal OfficerPrincipal principal,
+            HttpServletRequest httpReq) {
+        auditLogService.record(principal.username(), principal.role(), "EXTRACT_FORM_AI", req.formType(),
+                "Trích xuất biểu mẫu với lớp bảo mật PII Masking", httpReq);
+        return docxFormService.extractDraft(req.narrative(), req.formType());
+    }
+
+    @PostMapping("/forms/generate-docx")
+    public ResponseEntity<byte[]> generateDocx(
+            @RequestBody DocxFormService.FormRenderRequest req,
+            @AuthenticationPrincipal OfficerPrincipal principal,
+            HttpServletRequest httpReq) throws IOException {
+        OfficerUser officer = officerUserRepository.findById(principal.userId()).orElseThrow();
+        byte[] bytes = docxFormService.generateDocx(req, officer.getFullName(), officer.getRankTitle());
+
+        auditLogService.record(principal.username(), principal.role(), "GENERATE_DOCX",
+                req.formTitle(), "Xuất biên bản Word (.docx) - CCCD: " + PiiMaskingService.maskDisplayValue(req.citizenCccd()), httpReq);
+
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"bien-ban-cong-an-xa.docx\"")
+                .contentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.wordprocessingml.document"))
+                .body(bytes);
+    }
+
+    @GetMapping("/reports")
+    public List<Map<String, Object>> listReports(@AuthenticationPrincipal OfficerPrincipal principal) {
+        List<CitizenReport> reports = principal.isCommander() || principal.areaId() == null
+                ? reportRepository.findAllByOrderByCreatedAtDesc()
+                : reportRepository.findByAreaIdOrderByCreatedAtDesc(principal.areaId());
+
+        return reports.stream().map(r -> toReportSummary(r, false)).toList();
+    }
+
+    @GetMapping("/reports/{id}")
+    public ResponseEntity<?> getReportDetail(
+            @PathVariable Long id,
+            @RequestParam(defaultValue = "false") boolean unmask,
+            @AuthenticationPrincipal OfficerPrincipal principal,
+            HttpServletRequest httpReq) {
+        CitizenReport report = reportRepository.findById(id).orElse(null);
+        if (report == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "Không tìm thấy tin báo."));
+        }
+
+        // Phan quyen theo dia ban: CSKV khu vuc nay KHONG duoc xem tin bao khu vuc khac!
+        if (!principal.isCommander() && principal.areaId() != null
+                && !principal.areaId().equals(report.getArea().getId())) {
+            auditLogService.record(principal.username(), principal.role(), "ACCESS_DENIED",
+                    report.getTrackingCode(), "Cố gắng truy cập tin báo ngoài khu vực được phân công (" + report.getArea().getName() + ")", httpReq);
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("error", "Từ chối truy cập (403): Bạn chỉ được xem tin báo thuộc khu vực được phân công."));
+        }
+
+        auditLogService.record(principal.username(), principal.role(),
+                unmask ? "UNMASK_PII" : "VIEW_REPORT_DETAIL",
+                report.getTrackingCode(),
+                unmask ? "Giải che thông tin liên hệ người báo tin" : "Xem chi tiết tin báo",
+                httpReq);
+
+        return ResponseEntity.ok(toReportSummary(report, unmask));
+    }
+
+    @PatchMapping("/reports/{id}/status")
+    public ResponseEntity<?> updateReportStatus(
+            @PathVariable Long id,
+            @Valid @RequestBody UpdateStatusRequest req,
+            @AuthenticationPrincipal OfficerPrincipal principal,
+            HttpServletRequest httpReq) {
+        CitizenReport report = reportRepository.findById(id).orElse(null);
+        if (report == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "Không tìm thấy tin báo."));
+        }
+        if (!principal.isCommander() && principal.areaId() != null
+                && !principal.areaId().equals(report.getArea().getId())) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("error", "Không có quyền cập nhật tin báo ngoài địa bàn phụ trách."));
+        }
+
+        report.setStatus(CitizenReport.Status.valueOf(req.status()));
+        if (req.officerNote() != null) {
+            report.setOfficerNote(req.officerNote());
+        }
+        report.setUpdatedAt(Instant.now());
+        reportRepository.save(report);
+
+        auditLogService.record(principal.username(), principal.role(), "UPDATE_REPORT_STATUS",
+                report.getTrackingCode(), "Chuyển trạng thái sang " + req.status(), httpReq);
+
+        return ResponseEntity.ok(toReportSummary(report, false));
+    }
+
+    @GetMapping("/field-logs")
+    public List<Map<String, Object>> listFieldLogs(@AuthenticationPrincipal OfficerPrincipal principal) {
+        List<FieldLog> logs = principal.isCommander() || principal.areaId() == null
+                ? fieldLogRepository.findAllByOrderByCreatedAtDesc()
+                : fieldLogRepository.findByAreaIdOrderByCreatedAtDesc(principal.areaId());
+
+        return logs.stream().map(this::toFieldLogDto).toList();
+    }
+
+    @PostMapping("/field-logs")
+    public ResponseEntity<?> createFieldLog(
+            @Valid @RequestBody CreateFieldLogRequest req,
+            @AuthenticationPrincipal OfficerPrincipal principal,
+            HttpServletRequest httpReq) {
+        OfficerUser officer = officerUserRepository.findById(principal.userId()).orElseThrow();
+        Long effectiveAreaId = (!principal.isCommander() && principal.areaId() != null) ? principal.areaId() : req.areaId();
+        Area area = areaRepository.findById(effectiveAreaId)
+                .orElseThrow(() -> new IllegalArgumentException("Khu vực không tồn tại."));
+
+        FieldLog log = new FieldLog();
+        log.setOfficer(officer);
+        log.setArea(area);
+        log.setLogType(req.logType());
+        log.setTitle(req.title());
+        log.setNote(req.note());
+        log.setLatitude(req.latitude() != null ? req.latitude() : area.getCenterLat());
+        log.setLongitude(req.longitude() != null ? req.longitude() : area.getCenterLng());
+        if (req.reminderDate() != null && !req.reminderDate().isBlank()) {
+            log.setReminderDate(LocalDate.parse(req.reminderDate()));
+        }
+        FieldLog saved = fieldLogRepository.save(log);
+
+        auditLogService.record(principal.username(), principal.role(), "CREATE_FIELD_LOG",
+                "log:" + saved.getId(), "Ghi nhận hiện trường tại " + area.getName(), httpReq);
+
+        return ResponseEntity.ok(toFieldLogDto(saved));
+    }
+
+    @GetMapping("/hotspots")
+    public List<Map<String, Object>> getHotspots(@AuthenticationPrincipal OfficerPrincipal principal) {
+        List<Area> areas = areaRepository.findAll();
+        List<CitizenReport> reports = reportRepository.findAll();
+
+        return areas.stream()
+                .filter(a -> principal.isCommander() || principal.areaId() == null || principal.areaId().equals(a.getId()))
+                .map(area -> {
+                    List<CitizenReport> areaReports = reports.stream()
+                            .filter(r -> r.getArea().getId().equals(area.getId()) && r.getPriority() != CitizenReport.Priority.TIN_RAC)
+                            .toList();
+                    long urgentCount = areaReports.stream().filter(r -> r.getPriority() == CitizenReport.Priority.KHAN_CAP).count();
+                    long openCount = areaReports.stream().filter(r -> r.getStatus() != CitizenReport.Status.DA_XU_LY).count();
+
+                    String riskLevel = urgentCount > 0 ? "CAO" : (openCount >= 2 ? "TRUNG_BINH" : "AN_TOAN");
+
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("areaId", area.getId());
+                    m.put("code", area.getCode());
+                    m.put("name", area.getName());
+                    m.put("lat", area.getCenterLat());
+                    m.put("lng", area.getCenterLng());
+                    m.put("totalReports", areaReports.size());
+                    m.put("urgentReports", urgentCount);
+                    m.put("openReports", openCount);
+                    m.put("riskLevel", riskLevel);
+                    return m;
+                }).toList();
+    }
+
+    @GetMapping(value = "/alerts/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter streamAlerts(@AuthenticationPrincipal OfficerPrincipal principal) {
+        return alertBroadcaster.subscribe(principal.areaId(), principal.isCommander());
+    }
+
+    private Map<String, Object> toReportSummary(CitizenReport r, boolean unmaskPii) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", r.getId());
+        m.put("trackingCode", r.getTrackingCode());
+        m.put("category", r.getCategory());
+        m.put("title", r.getTitle());
+        m.put("description", r.getDescription());
+        m.put("anonymous", r.isAnonymous());
+        if (r.isAnonymous()) {
+            m.put("reporterName", "Công dân ẩn danh");
+            m.put("reporterPhone", "Đã ẩn theo yêu cầu bảo vệ người tố giác");
+        } else {
+            m.put("reporterName", unmaskPii ? r.getReporterName() : PiiMaskingService.maskDisplayValue(r.getReporterName()));
+            m.put("reporterPhone", unmaskPii ? r.getReporterPhone() : PiiMaskingService.maskDisplayValue(r.getReporterPhone()));
+        }
+        m.put("areaId", r.getArea().getId());
+        m.put("areaName", r.getArea().getName());
+        m.put("latitude", r.getLatitude());
+        m.put("longitude", r.getLongitude());
+        m.put("priority", r.getPriority().name());
+        m.put("status", r.getStatus().name());
+        m.put("aiSummary", r.getAiSummary());
+        m.put("aiSuggestedAction", r.getAiSuggestedAction());
+        m.put("officerNote", r.getOfficerNote());
+        m.put("createdAt", r.getCreatedAt());
+        return m;
+    }
+
+    private Map<String, Object> toFieldLogDto(FieldLog log) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", log.getId());
+        m.put("officerName", log.getOfficer().getRankTitle() + " " + log.getOfficer().getFullName());
+        m.put("areaId", log.getArea().getId());
+        m.put("areaName", log.getArea().getName());
+        m.put("logType", log.getLogType());
+        m.put("title", log.getTitle());
+        m.put("note", log.getNote());
+        m.put("latitude", log.getLatitude());
+        m.put("longitude", log.getLongitude());
+        m.put("reminderDate", log.getReminderDate());
+        m.put("createdAt", log.getCreatedAt());
+        return m;
+    }
+
+    public record FormExtractRequest(
+            @NotBlank(message = "Vui lòng nhập mô tả vụ việc") String narrative,
+            String formType
+    ) {}
+
+    public record UpdateStatusRequest(
+            @NotBlank String status,
+            String officerNote
+    ) {}
+
+    public record CreateFieldLogRequest(
+            @NotNull Long areaId,
+            @NotBlank String logType,
+            @NotBlank String title,
+            @NotBlank String note,
+            Double latitude,
+            Double longitude,
+            String reminderDate
+    ) {}
+}

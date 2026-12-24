@@ -1,0 +1,34 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: caxs-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-congan_xaso}
+      POSTGRES_USER: ${POSTGRES_USER:-caxs_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ChangeMeStrongPass2026!}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/init-pgvector.sql:/docker-entrypoint-initdb.d/01-init-pgvector.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-caxs_admin} -d ${POSTGRES_DB:-congan_xaso}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Chay On-Premise LLM noi bo bang lenh: docker compose --profile onprem-ai up -d
+  ollama:
+    image: ollama/ollama:latest
+    container_name: caxs-ollama
+    profiles: ["onprem-ai"]
+    restart: unless-stopped
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+
+volumes:
+  pgdata:
+  ollama_data:

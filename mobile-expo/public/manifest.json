@@ -1,0 +1,11 @@
+{
+  "name": "Trợ lý ảo Công an xã số",
+  "short_name": "CA Xã Số",
+  "description": "Ứng dụng hỗ trợ Nhân dân tra cứu TTHC, gửi tin báo ANTT và hỗ trợ nghiệp vụ Công an cấp xã",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "theme_color": "#102A43",
+  "background_color": "#F4F6F9",
+  "lang": "vi"
+}

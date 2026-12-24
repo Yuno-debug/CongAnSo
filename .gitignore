@@ -1,0 +1,21 @@
+# Secrets & local env (KHONG BAO GIO push len Git!)
+.env
+.env.local
+
+# Java / Maven
+backend-java/target/
+backend-java/data/
+*.log
+
+# Node / Expo
+mobile-expo/node_modules/
+mobile-expo/.expo/
+mobile-expo/dist/
+mobile-expo/web-build/
+
+# IDE & OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db

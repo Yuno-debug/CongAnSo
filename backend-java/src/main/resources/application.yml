@@ -1,0 +1,47 @@
+server:
+  port: ${PORT:8080}
+
+spring:
+  application:
+    name: cong-an-xa-so-backend
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/congan_xaso}
+    username: ${POSTGRES_USER:caxs_admin}
+    password: ${POSTGRES_PASSWORD:ChangeMeStrongPass2026!}
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: false
+  servlet:
+    multipart:
+      max-file-size: 8MB
+      max-request-size: 10MB
+
+app:
+  unit:
+    name: ${APP_UNIT_NAME:CÔNG AN XÃ TÂN PHÚ}
+    province-name: ${APP_PROVINCE_NAME:CÔNG AN THÀNH PHỐ}
+  security:
+    jwt-secret: ${APP_JWT_SECRET:CongAnXaSo-JWT-Signing-Secret-Key-Must-Be-At-Least-64-Chars-Long-2026!!}
+    jwt-expiration-ms: 28800000 # 8 gio (ca truc)
+    aes-secret: ${APP_AES_SECRET:CongAnXaSo-AES256-DemoKey-2026!!}
+    cors-allowed-origins: ${APP_CORS_ORIGINS:*}
+  storage:
+    upload-dir: ${APP_UPLOAD_DIR:./data/uploads}
+  ai:
+    mode: ${APP_AI_MODE:MOCK_LOCAL} # MOCK_LOCAL | OPENAI_COMPATIBLE | OLLAMA
+    base-url: ${APP_AI_BASE_URL:https://generativelanguage.googleapis.com/v1beta/openai}
+    api-key: ${APP_AI_API_KEY:}
+    model: ${APP_AI_MODEL:gemini-3.5-flash-lite}
+    ollama-base-url: ${APP_OLLAMA_BASE_URL:http://localhost:11434}
+    ollama-model: ${APP_OLLAMA_MODEL:qwen2.5:7b}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

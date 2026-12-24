@@ -1,0 +1,51 @@
+{
+  "expo": {
+    "name": "Công an xã số",
+    "slug": "cong-an-xa-so",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "conganxaso",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": false,
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "vn.congan.xaso"
+    },
+    "android": {
+      "package": "vn.congan.xaso",
+      "adaptiveIcon": {
+        "backgroundColor": "#102A43"
+      },
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "CAMERA"
+      ]
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single",
+      "name": "Công an xã số",
+      "shortName": "CA Xã Số",
+      "themeColor": "#102A43",
+      "backgroundColor": "#F4F6F9"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Ứng dụng cần quyền truy cập ảnh để đính kèm hình ảnh phản ánh ANTT.",
+          "cameraPermission": "Ứng dụng cần quyền Camera để chụp ảnh hiện trường."
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Ứng dụng cần vị trí GPS để gắn tọa độ tin báo ANTT / ghi nhận hiện trường."
+        }
+      ]
+    ]
+  }
+}
