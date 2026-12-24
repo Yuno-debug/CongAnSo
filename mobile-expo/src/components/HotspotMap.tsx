@@ -1,11 +1,20 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { HotspotItem } from '@/lib/api';
 import { COLORS, SHADOW } from '@/theme';
 
 export function HotspotMap({ hotspots }: { hotspots: HotspotItem[] }) {
-  const openInMaps = (item: HotspotItem) => {
+  const [selected, setSelected] = useState<HotspotItem | null>(null);
+
+  useEffect(() => {
+    if (hotspots.length > 0 && !selected) {
+      const top = hotspots.find((h) => h.riskLevel === 'CAO') || hotspots[0];
+      setSelected(top);
+    }
+  }, [hotspots]);
+
+  const openNavigation = (item: HotspotItem) => {
     const url =
       Platform.OS === 'ios'
         ? `maps:0,0?q=${encodeURIComponent(item.name)}@${item.lat},${item.lng}`
@@ -13,10 +22,39 @@ export function HotspotMap({ hotspots }: { hotspots: HotspotItem[] }) {
     Linking.openURL(url).catch(() => {});
   };
 
+  const buildOsmEmbedUrl = (item: HotspotItem) => {
+    const d = 0.008;
+    const bbox = `${item.lng - d},${item.lat - d},${item.lng + d},${item.lat + d}`;
+    return `https://www.openstreetmap.org/export/embed.html?bbox=${bbox}&layer=mapnik&marker=${item.lat},${item.lng}`;
+  };
+
   return (
     <View style={styles.wrap}>
-      <Text style={styles.heading}>Bản đồ điểm nóng an ninh trật tự</Text>
+      <Text style={styles.heading}>Bản đồ số điểm nóng an ninh trật tự</Text>
+
+      {/* Nhung ban do truc tiep sieu nhe tren trinh duyet / iPhone PWA (0 KB thu vien them) */}
+      {Platform.OS === 'web' && selected ? (
+        <View style={styles.mapFrameWrap}>
+          <iframe
+            title="Bản đồ điểm nóng ANTT"
+            src={buildOsmEmbedUrl(selected)}
+            style={{ width: '100%', height: 220, border: 0 }}
+            loading="lazy"
+          />
+          <View style={styles.mapCaption}>
+            <Ionicons name="pin" size={15} color={COLORS.accent} />
+            <Text style={styles.mapCaptionText} numberOfLines={1}>
+              Đang xem: {selected.name}
+            </Text>
+            <Pressable onPress={() => openNavigation(selected)}>
+              <Text style={styles.dirLink}>Chỉ đường</Text>
+            </Pressable>
+          </View>
+        </View>
+      ) : null}
+
       {hotspots.map((h) => {
+        const isSelected = selected?.areaId === h.areaId;
         const riskColor =
           h.riskLevel === 'CAO'
             ? COLORS.accent
@@ -37,7 +75,11 @@ export function HotspotMap({ hotspots }: { hotspots: HotspotItem[] }) {
               : 'Ổn định';
 
         return (
-          <View key={h.areaId} style={styles.card}>
+          <Pressable
+            key={h.areaId}
+            style={[styles.card, isSelected && styles.cardSelected]}
+            onPress={() => setSelected(h)}
+          >
             <View style={styles.rowBetween}>
               <Text style={styles.areaName}>{h.name}</Text>
               <View style={[styles.badge, { backgroundColor: riskBg }]}>
@@ -53,12 +95,12 @@ export function HotspotMap({ hotspots }: { hotspots: HotspotItem[] }) {
             </View>
             <Pressable
               style={({ pressed }) => [styles.mapBtn, pressed && { opacity: 0.8 }]}
-              onPress={() => openInMaps(h)}
+              onPress={() => openNavigation(h)}
             >
               <Ionicons name="navigate-outline" size={15} color={COLORS.primary} />
-              <Text style={styles.mapBtnText}>Xem vị trí trên bản đồ</Text>
+              <Text style={styles.mapBtnText}>Chỉ đường tuần tra</Text>
             </Pressable>
-          </View>
+          </Pressable>
         );
       })}
     </View>
@@ -68,6 +110,26 @@ export function HotspotMap({ hotspots }: { hotspots: HotspotItem[] }) {
 const styles = StyleSheet.create({
   wrap: { gap: 10 },
   heading: { fontSize: 15.5, fontWeight: '800', color: COLORS.primary, marginBottom: 2 },
+  mapFrameWrap: {
+    backgroundColor: COLORS.card,
+    borderRadius: 14,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    ...SHADOW,
+  },
+  mapCaption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    backgroundColor: COLORS.surface,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+  },
+  mapCaptionText: { flex: 1, fontSize: 12.5, fontWeight: '700', color: COLORS.text },
+  dirLink: { fontSize: 12.5, fontWeight: '800', color: COLORS.primary },
   card: {
     backgroundColor: COLORS.card,
     borderRadius: 13,
@@ -76,6 +138,7 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
     ...SHADOW,
   },
+  cardSelected: { borderColor: COLORS.primary, borderWidth: 1.5 },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
   areaName: { fontSize: 14.5, fontWeight: '700', color: COLORS.text, flex: 1 },
   badge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 20 },

@@ -6,9 +6,22 @@ import { Platform } from 'react-native';
  * - Khi deploy VPS hoac Cloudflare Tunnel: dat bien EXPO_PUBLIC_API_URL=https://api.conganxaso.vn
  * - Khi test tren dien thoai cung Wi-Fi: dat EXPO_PUBLIC_API_URL=http://<IP-MAY-TINH>:8080
  */
-const DEFAULT_BASE_URL =
-  process.env.EXPO_PUBLIC_API_URL ||
-  (Platform.OS === 'android' ? 'http://10.0.2.2:8080' : 'http://localhost:8080');
+function detectDefaultBaseUrl(): string {
+  if (process.env.EXPO_PUBLIC_API_URL) {
+    return process.env.EXPO_PUBLIC_API_URL;
+  }
+  if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.hostname) {
+    const host = window.location.hostname;
+    const proto = window.location.protocol === 'https:' ? 'https:' : 'http:';
+    if (host !== 'localhost' && host !== '127.0.0.1') {
+      return `${proto}//${host}:8080`;
+    }
+    return 'http://localhost:8080';
+  }
+  return Platform.OS === 'android' ? 'http://10.0.2.2:8080' : 'http://localhost:8080';
+}
+
+const DEFAULT_BASE_URL = detectDefaultBaseUrl();
 
 let runtimeBaseUrl = DEFAULT_BASE_URL;
 
@@ -86,8 +99,14 @@ export interface ReportItem {
   areaName: string;
   latitude: number;
   longitude: number;
+  locationAddress?: string | null;
+  geoStatus?: 'TRONG_DIA_BAN' | 'NGOAI_DIA_BAN' | 'CHUA_CO_GPS';
+  distanceKm?: number | null;
+  trustScore?: number;
+  trustReason?: string | null;
+  hasPhoto?: boolean;
   priority: 'KHAN_CAP' | 'CAN_XU_LY' | 'TIN_RAC';
-  status: 'MOI_TIEP_NHAN' | 'DANG_XAC_MINH' | 'DA_XU_LY' | 'DA_LOC_RAC';
+  status: 'MOI_TIEP_NHAN' | 'DANG_XAC_MINH' | 'DA_XU_LY' | 'DA_LOC_RAC' | 'TIN_GIA_PHA_HOAI';
   aiSummary: string;
   aiSuggestedAction: string;
   officerNote: string | null;
@@ -99,12 +118,25 @@ export interface ExtractedFormDraft {
   citizenName: string;
   citizenCccd: string;
   citizenPhone: string;
+  dateOfBirth?: string;
+  gender?: string;
+  permanentAddress?: string;
   location: string;
+  reason?: string;
   summary: string;
   legalBasis: string;
   expectedPenalty: string;
+  citizenStatement?: string;
   maskedPromptSentToAi: string;
   piiMaskingProof: string;
+}
+
+export interface BlockedIpItem {
+  id: number;
+  ipAddress: string;
+  reason: string;
+  blockedBy: string;
+  blockedAt: string;
 }
 
 export interface HotspotItem {
@@ -143,7 +175,16 @@ export interface AuditLogItem {
 }
 
 export const api = {
+  getHealthInfo: () =>
+    request<{ unitName: string; hotline: string; aiModel: string }>('/api/public/health-info'),
   getAreas: () => request<AreaItem[]>('/api/public/areas'),
+  findNearestArea: (lat: number, lng: number) =>
+    request<{
+      area: AreaItem;
+      areaDistanceKm: number;
+      geoStatus: string;
+      communeDistanceKm: number | null;
+    }>(`/api/public/areas/nearest?lat=${lat}&lng=${lng}`),
   getPublicQuickQuestions: () => request<string[]>('/api/public/quick-questions'),
   askCitizenAi: (question: string) =>
     request<RagAnswer>('/api/public/assistant/ask', { method: 'POST', body: { question } }),
@@ -238,4 +279,25 @@ export const api = {
   createFieldLog: (body: Record<string, unknown>, token: string) =>
     request<FieldLogItem>('/api/officer/field-logs', { method: 'POST', body, token }),
   getAuditLogs: (token: string) => request<AuditLogItem[]>('/api/commander/audit-logs', { token }),
+  flagFalseReport: (id: number, blockSourceIp: boolean, reason: string, token: string) =>
+    request<{ trackingCode: string; status: string; ipBlocked: boolean; message: string }>(
+      `/api/commander/reports/${id}/flag-false`,
+      { method: 'POST', body: { blockSourceIp, reason }, token }
+    ),
+  getBlockedIps: (token: string) => request<BlockedIpItem[]>('/api/commander/blocked-ips', { token }),
+  unblockIp: (id: number, token: string) =>
+    request<{ message: string }>(`/api/commander/blocked-ips/${id}`, { method: 'DELETE', token }),
+  fetchReportPhotoDataUrl: async (id: number, token: string): Promise<string | null> => {
+    const res = await fetch(`${runtimeBaseUrl}/api/officer/reports/${id}/photo`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) return null;
+    const buffer = await res.arrayBuffer();
+    const bytes = new Uint8Array(buffer);
+    let binary = '';
+    for (let i = 0; i < bytes.byteLength; i++) {
+      binary += String.fromCharCode(bytes[i]);
+    }
+    return `data:image/jpeg;base64,${globalThis.btoa(binary)}`;
+  },
 };

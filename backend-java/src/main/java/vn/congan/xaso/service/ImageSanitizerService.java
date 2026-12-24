@@ -55,4 +55,15 @@ public class ImageSanitizerService {
         ImageIO.write(clean, "jpg", target.toFile());
         return filename;
     }
+
+    public byte[] loadSanitizedImage(String filename) throws IOException {
+        if (filename == null || filename.isBlank() || filename.contains("..") || filename.contains("/") || filename.contains("\\")) {
+            return null;
+        }
+        Path target = uploadDir.resolve(filename).normalize();
+        if (!target.startsWith(uploadDir) || !Files.exists(target)) {
+            return null;
+        }
+        return Files.readAllBytes(target);
+    }
 }

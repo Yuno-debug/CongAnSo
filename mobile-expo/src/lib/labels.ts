@@ -17,11 +17,42 @@ export function formatStatus(status: string): { label: string; color: string; bg
       return { label: 'Đang xác minh', color: COLORS.gold, bg: COLORS.goldSoft, step: 2 };
     case 'DA_XU_LY':
       return { label: 'Đã xử lý', color: COLORS.success, bg: COLORS.successSoft, step: 3 };
+    case 'TIN_GIA_PHA_HOAI':
+      return { label: 'Tin giả / Chống phá', color: COLORS.accent, bg: COLORS.accentSoft, step: 0 };
     case 'DA_LOC_RAC':
       return { label: 'Đã lọc rác', color: COLORS.textLight, bg: '#EEF2F6', step: 0 };
     default:
       return { label: 'Mới tiếp nhận', color: COLORS.primary, bg: COLORS.primarySoft, step: 1 };
   }
+}
+
+export function formatGeoStatus(
+  geoStatus?: string,
+  distanceKm?: number | null
+): { label: string; color: string; bg: string } {
+  switch (geoStatus) {
+    case 'TRONG_DIA_BAN':
+      return {
+        label: distanceKm != null ? `Trong địa bàn · ${distanceKm} km` : 'Trong địa bàn xã',
+        color: COLORS.success,
+        bg: COLORS.successSoft,
+      };
+    case 'NGOAI_DIA_BAN':
+      return {
+        label: distanceKm != null ? `Ngoài địa bàn · cách ${distanceKm} km` : 'Gửi từ ngoài địa bàn',
+        color: COLORS.accent,
+        bg: COLORS.accentSoft,
+      };
+    default:
+      return { label: 'Chưa bật GPS', color: COLORS.textMuted, bg: '#EEF2F6' };
+  }
+}
+
+export function formatTrustScore(score?: number): { label: string; color: string; bg: string } {
+  const s = score ?? 60;
+  if (s >= 75) return { label: `Tin cậy cao · ${s}%`, color: COLORS.success, bg: COLORS.successSoft };
+  if (s >= 45) return { label: `Cần xác minh · ${s}%`, color: COLORS.gold, bg: COLORS.goldSoft };
+  return { label: `Nghi ngờ thấp · ${s}%`, color: COLORS.accent, bg: COLORS.accentSoft };
 }
 
 export function formatCategory(category: string): string {
@@ -59,6 +90,16 @@ export function formatAuditAction(action: string): { label: string; color: strin
       return { label: 'Chặn xem trái khu vực', color: COLORS.accent, bg: COLORS.accentSoft };
     case 'UNMASK_PII':
       return { label: 'Mở xem thông tin liên hệ', color: COLORS.gold, bg: COLORS.goldSoft };
+    case 'VIEW_REPORT_PHOTO':
+      return { label: 'Xem ảnh hiện trường', color: COLORS.primary, bg: COLORS.primarySoft };
+    case 'FLAG_FALSE_REPORT':
+      return { label: 'Đánh dấu tin giả & Chặn IP', color: COLORS.accent, bg: COLORS.accentSoft };
+    case 'SUSPECTED_SABOTAGE':
+      return { label: 'Cách ly nghi ngờ chống phá', color: COLORS.accent, bg: COLORS.accentSoft };
+    case 'PROMPT_INJECTION_BLOCKED':
+      return { label: 'Chặn thao túng AI', color: COLORS.accent, bg: COLORS.accentSoft };
+    case 'UNBLOCK_IP':
+      return { label: 'Gỡ khóa địa chỉ mạng', color: COLORS.success, bg: COLORS.successSoft };
     case 'GENERATE_DOCX':
       return { label: 'Xuất biên bản Word', color: COLORS.primary, bg: COLORS.primarySoft };
     case 'EXTRACT_FORM_AI':

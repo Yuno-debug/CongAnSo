@@ -195,6 +195,11 @@ public class DataInitializer implements CommandLineRunner {
         r1.setArea(kp1);
         r1.setLatitude(10.7772);
         r1.setLongitude(106.7014);
+        r1.setLocationAddress("Ngã tư cổng chợ Khu phố 1");
+        r1.setGeoStatus(CitizenReport.GeoStatus.TRONG_DIA_BAN);
+        r1.setDistanceKm(0.1);
+        r1.setTrustScore(85);
+        r1.setTrustReason("GPS nằm trong địa bàn xã");
         r1.setPriority(CitizenReport.Priority.KHAN_CAP);
         r1.setStatus(CitizenReport.Status.DANG_XAC_MINH);
         r1.setAiSummary("Cảnh báo khẩn cấp ANTT: tụ tập lớn tiếng, nguy cơ gây rối tại cổng chợ Khu phố 1.");

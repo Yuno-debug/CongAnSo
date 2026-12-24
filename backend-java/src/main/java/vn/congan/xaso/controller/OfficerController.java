@@ -41,6 +41,7 @@ public class OfficerController {
     private final OfficerUserRepository officerUserRepository;
     private final AuditLogService auditLogService;
     private final AlertBroadcaster alertBroadcaster;
+    private final ImageSanitizerService imageSanitizerService;
 
     public OfficerController(LegalRagService legalRagService,
                              DocxFormService docxFormService,
@@ -49,7 +50,8 @@ public class OfficerController {
                              AreaRepository areaRepository,
                              OfficerUserRepository officerUserRepository,
                              AuditLogService auditLogService,
-                             AlertBroadcaster alertBroadcaster) {
+                             AlertBroadcaster alertBroadcaster,
+                             ImageSanitizerService imageSanitizerService) {
         this.legalRagService = legalRagService;
         this.docxFormService = docxFormService;
         this.reportRepository = reportRepository;
@@ -58,6 +60,7 @@ public class OfficerController {
         this.officerUserRepository = officerUserRepository;
         this.auditLogService = auditLogService;
         this.alertBroadcaster = alertBroadcaster;
+        this.imageSanitizerService = imageSanitizerService;
     }
 
     @GetMapping("/quick-questions")
@@ -76,7 +79,7 @@ public class OfficerController {
             @AuthenticationPrincipal OfficerPrincipal principal,
             HttpServletRequest httpReq) {
         auditLogService.record(principal.username(), principal.role(), "ASK_LEGAL_AI", "rag",
-                "Tra cứu pháp luật nghiệp vụ (đã qua bộ lọc PII Masking)", httpReq);
+                "Tra cứu pháp luật nghiệp vụ", httpReq);
         return legalRagService.ask(req.question(), true);
     }
 
@@ -99,7 +102,7 @@ public class OfficerController {
         byte[] bytes = docxFormService.generateDocx(req, officer.getFullName(), officer.getRankTitle());
 
         auditLogService.record(principal.username(), principal.role(), "GENERATE_DOCX",
-                req.formTitle(), "Xuất biên bản Word (.docx) - CCCD: " + PiiMaskingService.maskDisplayValue(req.citizenCccd()), httpReq);
+                req.formTitle(), "Xuất biên bản Word - CCCD: " + PiiMaskingService.maskDisplayValue(req.citizenCccd()), httpReq);
 
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"bien-ban-cong-an-xa.docx\"")
@@ -127,22 +130,49 @@ public class OfficerController {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "Không tìm thấy tin báo."));
         }
 
-        // Phan quyen theo dia ban: CSKV khu vuc nay KHONG duoc xem tin bao khu vuc khac!
         if (!principal.isCommander() && principal.areaId() != null
                 && !principal.areaId().equals(report.getArea().getId())) {
             auditLogService.record(principal.username(), principal.role(), "ACCESS_DENIED",
                     report.getTrackingCode(), "Cố gắng truy cập tin báo ngoài khu vực được phân công (" + report.getArea().getName() + ")", httpReq);
             return ResponseEntity.status(HttpStatus.FORBIDDEN)
-                    .body(Map.of("error", "Từ chối truy cập (403): Bạn chỉ được xem tin báo thuộc khu vực được phân công."));
+                    .body(Map.of("error", "Từ chối truy cập: Bạn chỉ được xem tin báo thuộc khu vực được phân công."));
         }
 
         auditLogService.record(principal.username(), principal.role(),
                 unmask ? "UNMASK_PII" : "VIEW_REPORT_DETAIL",
                 report.getTrackingCode(),
-                unmask ? "Giải che thông tin liên hệ người báo tin" : "Xem chi tiết tin báo",
+                unmask ? "Mở xem thông tin liên hệ người báo tin" : "Xem chi tiết tin báo",
                 httpReq);
 
         return ResponseEntity.ok(toReportSummary(report, unmask));
+    }
+
+    @GetMapping("/reports/{id}/photo")
+    public ResponseEntity<byte[]> getReportPhoto(
+            @PathVariable Long id,
+            @AuthenticationPrincipal OfficerPrincipal principal,
+            HttpServletRequest httpReq) throws IOException {
+        CitizenReport report = reportRepository.findById(id).orElse(null);
+        if (report == null || report.getImagePath() == null) {
+            return ResponseEntity.notFound().build();
+        }
+        if (!principal.isCommander() && principal.areaId() != null
+                && !principal.areaId().equals(report.getArea().getId())) {
+            auditLogService.record(principal.username(), principal.role(), "ACCESS_DENIED",
+                    report.getTrackingCode(), "Chặn xem ảnh hiện trường ngoài khu vực phụ trách", httpReq);
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
+
+        byte[] img = imageSanitizerService.loadSanitizedImage(report.getImagePath());
+        if (img == null) {
+            return ResponseEntity.notFound().build();
+        }
+        auditLogService.record(principal.username(), principal.role(), "VIEW_REPORT_PHOTO",
+                report.getTrackingCode(), "Xem ảnh hiện trường đã xóa EXIF", httpReq);
+
+        return ResponseEntity.ok()
+                .contentType(MediaType.IMAGE_JPEG)
+                .body(img);
     }
 
     @PatchMapping("/reports/{id}/status")
@@ -221,7 +251,9 @@ public class OfficerController {
                 .filter(a -> principal.isCommander() || principal.areaId() == null || principal.areaId().equals(a.getId()))
                 .map(area -> {
                     List<CitizenReport> areaReports = reports.stream()
-                            .filter(r -> r.getArea().getId().equals(area.getId()) && r.getPriority() != CitizenReport.Priority.TIN_RAC)
+                            .filter(r -> r.getArea().getId().equals(area.getId())
+                                    && r.getPriority() != CitizenReport.Priority.TIN_RAC
+                                    && r.getStatus() != CitizenReport.Status.TIN_GIA_PHA_HOAI)
                             .toList();
                     long urgentCount = areaReports.stream().filter(r -> r.getPriority() == CitizenReport.Priority.KHAN_CAP).count();
                     long openCount = areaReports.stream().filter(r -> r.getStatus() != CitizenReport.Status.DA_XU_LY).count();
@@ -257,7 +289,7 @@ public class OfficerController {
         m.put("anonymous", r.isAnonymous());
         if (r.isAnonymous()) {
             m.put("reporterName", "Công dân ẩn danh");
-            m.put("reporterPhone", "Đã ẩn theo yêu cầu bảo vệ người tố giác");
+            m.put("reporterPhone", "Đã ẩn để bảo vệ người tố giác");
         } else {
             m.put("reporterName", unmaskPii ? r.getReporterName() : PiiMaskingService.maskDisplayValue(r.getReporterName()));
             m.put("reporterPhone", unmaskPii ? r.getReporterPhone() : PiiMaskingService.maskDisplayValue(r.getReporterPhone()));
@@ -266,6 +298,12 @@ public class OfficerController {
         m.put("areaName", r.getArea().getName());
         m.put("latitude", r.getLatitude());
         m.put("longitude", r.getLongitude());
+        m.put("locationAddress", r.getLocationAddress());
+        m.put("geoStatus", r.getGeoStatus() != null ? r.getGeoStatus().name() : "CHUA_CO_GPS");
+        m.put("distanceKm", r.getDistanceKm());
+        m.put("trustScore", r.getTrustScore());
+        m.put("trustReason", r.getTrustReason());
+        m.put("hasPhoto", r.getImagePath() != null && !r.getImagePath().isBlank());
         m.put("priority", r.getPriority().name());
         m.put("status", r.getStatus().name());
         m.put("aiSummary", r.getAiSummary());

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
   Platform,
   Pressable,
   ScrollView,
@@ -10,12 +11,12 @@ import {
   View,
 } from 'react-native';
 import { useRouter } from 'expo-router';
-import * as Location from 'expo-location';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '@/context/AuthContext';
 import {
   api,
   AuditLogItem,
+  BlockedIpItem,
   ExtractedFormDraft,
   FieldLogItem,
   getApiBaseUrl,
@@ -23,31 +24,98 @@ import {
   RagAnswer,
   ReportItem,
 } from '@/lib/api';
+import { CccdQrData } from '@/lib/cccdQr';
 import { downloadAndOpenDocx } from '@/lib/download';
+import { detectSmartLocation } from '@/lib/geo';
 import {
   formatAuditAction,
   formatCategory,
   formatFieldLogType,
+  formatGeoStatus,
   formatPriority,
   formatStatus,
   formatTimeVi,
+  formatTrustScore,
 } from '@/lib/labels';
+import { CccdQrModal } from '@/components/CccdQrModal';
 import { HotspotMap } from '@/components/HotspotMap';
 import { COLORS, SHADOW } from '@/theme';
 
 type TabKey = 'reports' | 'legal' | 'forms' | 'field';
-type ReportFilter = 'ALL' | 'KHAN_CAP' | 'OPEN' | 'DA_XU_LY';
+type ReportFilter = 'ALL' | 'KHAN_CAP' | 'OPEN' | 'SUSPECT';
+
+interface ReasonPreset {
+  label: string;
+  legalBasis: string;
+  penalty: string;
+}
+
+const REASON_PRESETS: Record<'VPHC' | 'TO_GIAC' | 'KIEM_TRA_CU_TRU', ReasonPreset[]> = {
+  VPHC: [
+    {
+      label: 'Không đăng ký tạm trú quá 30 ngày',
+      legalBasis: 'Điểm a Khoản 1 Điều 9 Nghị định 144/2021/NĐ-CP về quản lý cư trú.',
+      penalty: 'Phạt tiền từ 500.000đ đến 1.000.000đ đối với cá nhân; yêu cầu đăng ký tạm trú theo quy định.',
+    },
+    {
+      label: 'Không thực hiện thông báo lưu trú',
+      legalBasis: 'Điểm b Khoản 1 Điều 9 Nghị định 144/2021/NĐ-CP và Điều 30 Luật Cư trú 2020.',
+      penalty: 'Phạt tiền từ 500.000đ đến 1.000.000đ (gấp 2 lần với tổ chức).',
+    },
+    {
+      label: 'Gây tiếng ồn quá 22 giờ làm mất yên tĩnh',
+      legalBasis: 'Điểm a Khoản 1 Điều 8 Nghị định 144/2021/NĐ-CP về đảm bảo sự yên tĩnh chung.',
+      penalty: 'Phạt cảnh cáo hoặc phạt tiền từ 500.000đ đến 1.000.000đ; chấm dứt ngay hành vi vi phạm.',
+    },
+    {
+      label: 'Gây rối trật tự công cộng / ẩu đả',
+      legalBasis: 'Khoản 2 Điều 7 Nghị định 144/2021/NĐ-CP về trật tự công cộng.',
+      penalty: 'Phạt tiền từ 1.000.000đ đến 2.000.000đ; lập hồ sơ xác minh ban đầu.',
+    },
+    {
+      label: 'Báo thông tin giả đến cơ quan Công an',
+      legalBasis: 'Điểm c Khoản 3 Điều 7 Nghị định 144/2021/NĐ-CP.',
+      penalty: 'Phạt tiền từ 2.000.000đ đến 3.000.000đ đối với hành vi báo thông tin giả, không đúng sự thật.',
+    },
+  ],
+  TO_GIAC: [
+    {
+      label: 'Tố giác hành vi lừa đảo chiếm đoạt tài sản',
+      legalBasis: 'Điều 145, Điều 146 Bộ luật Tố tụng hình sự 2015 và TTLT 01/2017.',
+      penalty: 'Tiếp nhận, thu giữ chứng cứ/sao kê ban đầu và chuyển Cơ quan CSĐT trong 24 giờ.',
+    },
+    {
+      label: 'Tố giác hành vi trộm cắp tài sản',
+      legalBasis: 'Điều 145, Điều 146 Bộ luật Tố tụng hình sự 2015 và TTLT 01/2017.',
+      penalty: 'Bảo vệ hiện trường, trích xuất camera và chuyển Cơ quan CSĐT có thẩm quyền.',
+    },
+  ],
+  KIEM_TRA_CU_TRU: [
+    {
+      label: 'Kiểm tra cư trú định kỳ cơ sở nhà trọ',
+      legalBasis: 'Điều 26 Thông tư 55/2021/TT-BCA (sửa đổi bởi Thông tư 66/2023/TT-BCA).',
+      penalty: 'Đối chiếu nhân hộ khẩu thực tế, cập nhật dữ liệu dân cư đúng – đủ – sạch – sống.',
+    },
+    {
+      label: 'Kiểm tra cư trú đột xuất theo tin báo nhân dân',
+      legalBasis: 'Luật Cư trú 2020 và Thông tư 66/2023/TT-BCA.',
+      penalty: 'Xác minh đối tượng lưu trú, nhắc nhở hoặc lập biên bản VPHC nếu có vi phạm.',
+    },
+  ],
+};
 
 export default function OfficerDashboardScreen() {
   const router = useRouter();
-  const { user, token, logout } = useAuth();
+  const { user, token, loading: authLoading, logout } = useAuth();
   const [tab, setTab] = useState<TabKey>('reports');
   const [reportFilter, setReportFilter] = useState<ReportFilter>('ALL');
   const [reports, setReports] = useState<ReportItem[]>([]);
   const [hotspots, setHotspots] = useState<HotspotItem[]>([]);
   const [fieldLogs, setFieldLogs] = useState<FieldLogItem[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
+  const [blockedIps, setBlockedIps] = useState<BlockedIpItem[]>([]);
   const [selectedReport, setSelectedReport] = useState<ReportItem | null>(null);
+  const [reportPhotoUrl, setReportPhotoUrl] = useState<string | null>(null);
   const [officerNoteInput, setOfficerNoteInput] = useState('');
   const [liveAlert, setLiveAlert] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
@@ -57,28 +125,29 @@ export default function OfficerDashboardScreen() {
   const [legalAnswer, setLegalAnswer] = useState<RagAnswer | null>(null);
   const [legalLoading, setLegalLoading] = useState(false);
 
-  // Tab Tao Bien ban Word
+  // Tab Tao Bien ban Word + Quet QR CCCD cuc bo
   const [formType, setFormType] = useState<'VPHC' | 'TO_GIAC' | 'KIEM_TRA_CU_TRU'>('VPHC');
-  const [narrative, setNarrative] = useState(
-    'Kiểm tra nhà trọ tại Khu phố 1 phát hiện ông Trần Văn Hùng, CCCD 079091009988, SĐT 0912345678 không đăng ký tạm trú quá 30 ngày.'
-  );
+  const [selectedReason, setSelectedReason] = useState('');
+  const [narrative, setNarrative] = useState('');
+  const [scannedCccd, setScannedCccd] = useState<CccdQrData | null>(null);
   const [draft, setDraft] = useState<ExtractedFormDraft | null>(null);
   const [formLoading, setFormLoading] = useState(false);
+  const [qrTarget, setQrTarget] = useState<'form' | 'field' | null>(null);
 
   // Tab Ghi nhan hien truong
   const [logType, setLogType] = useState<'KIEM_TRA_CU_TRU' | 'TUAN_TRA' | 'NHAC_LICH'>('KIEM_TRA_CU_TRU');
   const [logTitle, setLogTitle] = useState('');
   const [logNote, setLogNote] = useState('');
-  const [logCoords, setLogCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [logCoords, setLogCoords] = useState<{ lat: number; lng: number; address?: string } | null>(null);
 
   useEffect(() => {
+    if (authLoading) return;
     if (!token) {
       router.replace('/officer/login');
       return;
     }
     loadDashboardData();
 
-    // Kenh canh bao thoi gian thuc (SSE tren Web, tu dong cap nhat nhe tren Native)
     let es: EventSource | null = null;
     let pollTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -103,7 +172,7 @@ export default function OfficerDashboardScreen() {
       if (es) es.close();
       if (pollTimer) clearInterval(pollTimer);
     };
-  }, [token]);
+  }, [token, authLoading]);
 
   const loadDashboardData = async () => {
     if (!token) return;
@@ -117,8 +186,12 @@ export default function OfficerDashboardScreen() {
       setHotspots(hsList);
       setFieldLogs(logs);
       if (user?.role === 'CHI_HUY') {
-        const audits = await api.getAuditLogs(token);
+        const [audits, ips] = await Promise.all([
+          api.getAuditLogs(token),
+          api.getBlockedIps(token),
+        ]);
         setAuditLogs(audits);
+        setBlockedIps(ips);
       }
     } catch (e: unknown) {
       setStatusMsg(e instanceof Error ? e.message : 'Lỗi tải dữ liệu.');
@@ -128,9 +201,13 @@ export default function OfficerDashboardScreen() {
   const handleViewReport = async (id: number, unmask = false) => {
     if (!token) return;
     try {
+      setReportPhotoUrl(null);
       const detail = await api.getReportDetail(id, unmask, token);
       setSelectedReport(detail);
       setOfficerNoteInput(detail.officerNote || '');
+      if (detail.hasPhoto) {
+        api.fetchReportPhotoDataUrl(id, token).then(setReportPhotoUrl).catch(() => {});
+      }
       if (user?.role === 'CHI_HUY') {
         api.getAuditLogs(token).then(setAuditLogs).catch(() => {});
       }
@@ -156,6 +233,31 @@ export default function OfficerDashboardScreen() {
     loadDashboardData();
   };
 
+  const handleFlagFalse = async (id: number) => {
+    if (!token) return;
+    try {
+      const res = await api.flagFalseReport(
+        id,
+        true,
+        officerNoteInput.trim() ||
+          'Xác minh là tin báo giả / cố ý phá hoại theo Khoản 3 Điều 7 Nghị định 144/2021/NĐ-CP',
+        token
+      );
+      setSelectedReport(null);
+      setStatusMsg(res.message);
+      loadDashboardData();
+    } catch (e: unknown) {
+      setStatusMsg(e instanceof Error ? e.message : 'Không thể đánh dấu tin giả.');
+    }
+  };
+
+  const handleUnblockIp = async (id: number) => {
+    if (!token) return;
+    const res = await api.unblockIp(id, token);
+    setStatusMsg(res.message);
+    loadDashboardData();
+  };
+
   const handleAskLegal = async (preset?: string) => {
     if (!token) return;
     const q = (preset ?? legalQuery).trim();
@@ -170,18 +272,128 @@ export default function OfficerDashboardScreen() {
     }
   };
 
+  const buildSyncedNarrative = (currentText: string, reasonText: string, cccd: CccdQrData | null) => {
+    const cleanReason = reasonText.trim();
+    if (cccd) {
+      const base = `Lập biên bản đối với công dân ${cccd.fullName}, sinh ngày ${cccd.dateOfBirth} (${cccd.gender}), CCCD ${cccd.cccd}, thường trú tại ${cccd.permanentAddress}.`;
+      return cleanReason ? `${base} Lý do xử lý: ${cleanReason}.` : base;
+    }
+    const trimmed = currentText.trim();
+    if (!cleanReason) {
+      return trimmed.replace(/\s*Lý do xử lý:\s*[^.]*\.?/i, '').trim();
+    }
+    if (!trimmed) {
+      return `Lý do xử lý: ${cleanReason}.`;
+    }
+    if (/Lý do xử lý:/i.test(trimmed)) {
+      return trimmed.replace(/Lý do xử lý:\s*[^.]*\.?/i, `Lý do xử lý: ${cleanReason}.`);
+    }
+    return `${trimmed.replace(/\.$/, '')}. Lý do xử lý: ${cleanReason}.`;
+  };
+
   const handleExtractDraft = async () => {
-    if (!token || !narrative.trim()) return;
+    if (!token) return;
+    const textToAnalyze = narrative.trim() || (selectedReason.trim() ? `Lý do xử lý: ${selectedReason.trim()}.` : '');
+    if (!textToAnalyze) {
+      setStatusMsg('Vui lòng quét QR CCCD, chọn lý do xử lý hoặc nhập diễn biến vụ việc.');
+      return;
+    }
     setFormLoading(true);
     setStatusMsg(null);
     try {
-      const res = await api.extractForm(narrative, formType, token);
-      setDraft(res);
+      const res = await api.extractForm(textToAnalyze, formType, token);
+      setDraft({
+        ...res,
+        citizenName: scannedCccd?.fullName || res.citizenName,
+        citizenCccd: scannedCccd?.cccd || res.citizenCccd,
+        dateOfBirth: scannedCccd?.dateOfBirth || res.dateOfBirth,
+        gender: scannedCccd?.gender || res.gender,
+        permanentAddress: scannedCccd?.permanentAddress || res.permanentAddress,
+        reason: selectedReason.trim() || res.reason || '',
+        summary: narrative.trim() || res.summary,
+        citizenStatement:
+          res.citizenStatement || 'Tôi công nhận nội dung biên bản đúng sự thật và cam kết chấp hành.',
+      });
     } catch (e: unknown) {
       setStatusMsg(e instanceof Error ? e.message : 'Lỗi phân tích nội dung.');
     } finally {
       setFormLoading(false);
     }
+  };
+
+  const handleSelectReasonPreset = (preset: ReasonPreset) => {
+    setSelectedReason(preset.label);
+    const updatedNarrative = buildSyncedNarrative(narrative, preset.label, scannedCccd);
+    setNarrative(updatedNarrative);
+    setDraft((prev) =>
+      prev
+        ? {
+            ...prev,
+            reason: preset.label,
+            summary: updatedNarrative,
+            legalBasis: preset.legalBasis,
+            expectedPenalty: preset.penalty,
+          }
+        : prev
+    );
+  };
+
+  const handleReasonTextChange = (text: string) => {
+    setSelectedReason(text);
+    const updatedNarrative = buildSyncedNarrative(narrative, text, scannedCccd);
+    setNarrative(updatedNarrative);
+    setDraft((prev) =>
+      prev
+        ? {
+            ...prev,
+            reason: text,
+            summary: updatedNarrative,
+          }
+        : prev
+    );
+  };
+
+  const handleCccdQrParsed = (data: CccdQrData) => {
+    if (qrTarget === 'field') {
+      const line = `Công dân: ${data.fullName} · SN: ${data.dateOfBirth} · CCCD: ${data.cccd} · Thường trú: ${data.permanentAddress}`;
+      setLogTitle((prev) => prev.trim() || `Kiểm tra cư trú - ${data.fullName}`);
+      setLogNote((prev) => (prev.trim() ? `${prev.trim()}\n${line}` : line));
+      setStatusMsg(`Đã quét QR CCCD và tự điền thông tin công dân ${data.fullName} vào sổ hiện trường.`);
+      return;
+    }
+
+    setScannedCccd(data);
+    const activePreset =
+      REASON_PRESETS[formType].find((p) => p.label === selectedReason) || REASON_PRESETS[formType][0];
+    const reasonText = selectedReason.trim();
+    const autoNarrative = buildSyncedNarrative('', reasonText, data);
+    setNarrative(autoNarrative);
+    setDraft((prev) => ({
+      formTitle:
+        prev?.formTitle ||
+        (formType === 'TO_GIAC'
+          ? 'BIÊN BẢN TIẾP NHẬN NGUỒN TIN VỀ TỘI PHẠM'
+          : formType === 'KIEM_TRA_CU_TRU'
+            ? 'BIÊN BẢN KIỂM TRA CƯ TRÚ'
+            : 'BIÊN BẢN VI PHẠM HÀNH CHÍNH'),
+      citizenName: data.fullName,
+      citizenCccd: data.cccd,
+      citizenPhone: prev?.citizenPhone || '',
+      dateOfBirth: data.dateOfBirth,
+      gender: data.gender,
+      permanentAddress: data.permanentAddress,
+      location: prev?.location || data.permanentAddress,
+      reason: reasonText,
+      summary: autoNarrative,
+      legalBasis: reasonText ? activePreset.legalBasis : prev?.legalBasis || '',
+      expectedPenalty: reasonText ? activePreset.penalty : prev?.expectedPenalty || '',
+      citizenStatement:
+        prev?.citizenStatement || 'Tôi công nhận nội dung biên bản đúng sự thật và cam kết chấp hành.',
+      maskedPromptSentToAi: prev?.maskedPromptSentToAi || '',
+      piiMaskingProof:
+        'Đã quét QR CCCD trực tiếp trên thiết bị (0 byte ảnh hay dữ liệu thẻ gửi lên mạng).',
+    }));
+    setStatusMsg(`Đã quét QR CCCD của công dân ${data.fullName}. Chọn Lý do xử lý để tự cập nhật biên bản.`);
   };
 
   const handleDownloadDocx = async () => {
@@ -207,10 +419,11 @@ export default function OfficerDashboardScreen() {
 
   const handleCaptureFieldGps = async () => {
     try {
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status !== 'granted') return;
-      const pos = await Location.getCurrentPositionAsync({});
-      setLogCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+      const smart = await detectSmartLocation();
+      setLogCoords({ lat: smart.lat, lng: smart.lng, address: smart.address });
+      if (!logNote.trim() && smart.address) {
+        setLogNote(`Vị trí ghi nhận: ${smart.address}`);
+      }
     } catch {}
   };
 
@@ -236,13 +449,31 @@ export default function OfficerDashboardScreen() {
 
   if (!user || !token) return null;
 
-  const urgentCount = reports.filter((r) => r.priority === 'KHAN_CAP' && r.status !== 'DA_XU_LY').length;
-  const openCount = reports.filter((r) => r.status !== 'DA_XU_LY' && r.status !== 'DA_LOC_RAC').length;
+  const urgentCount = reports.filter(
+    (r) => r.priority === 'KHAN_CAP' && r.status !== 'DA_XU_LY' && r.status !== 'TIN_GIA_PHA_HOAI'
+  ).length;
+  const openCount = reports.filter(
+    (r) => r.status !== 'DA_XU_LY' && r.status !== 'DA_LOC_RAC' && r.status !== 'TIN_GIA_PHA_HOAI'
+  ).length;
+  const suspectCount = reports.filter(
+    (r) =>
+      r.status === 'TIN_GIA_PHA_HOAI' ||
+      r.priority === 'TIN_RAC' ||
+      r.geoStatus === 'NGOAI_DIA_BAN'
+  ).length;
 
   const filteredReports = reports.filter((r) => {
     if (reportFilter === 'KHAN_CAP') return r.priority === 'KHAN_CAP';
-    if (reportFilter === 'OPEN') return r.status !== 'DA_XU_LY' && r.status !== 'DA_LOC_RAC';
-    if (reportFilter === 'DA_XU_LY') return r.status === 'DA_XU_LY';
+    if (reportFilter === 'OPEN') {
+      return r.status !== 'DA_XU_LY' && r.status !== 'DA_LOC_RAC' && r.status !== 'TIN_GIA_PHA_HOAI';
+    }
+    if (reportFilter === 'SUSPECT') {
+      return (
+        r.status === 'TIN_GIA_PHA_HOAI' ||
+        r.priority === 'TIN_RAC' ||
+        r.geoStatus === 'NGOAI_DIA_BAN'
+      );
+    }
     return true;
   });
 
@@ -268,7 +499,6 @@ export default function OfficerDashboardScreen() {
         </Pressable>
       </View>
 
-      {/* Canh bao khan cap thoi gian thuc */}
       {liveAlert ? (
         <Pressable style={styles.liveBanner} onPress={() => setLiveAlert(null)}>
           <Ionicons name="alert-circle" size={18} color={COLORS.white} />
@@ -279,7 +509,6 @@ export default function OfficerDashboardScreen() {
         </Pressable>
       ) : null}
 
-      {/* Thanh tab chuc nang */}
       <View style={styles.tabBar}>
         {[
           { key: 'reports' as TabKey, label: 'Tin báo', icon: 'notifications-outline' as const },
@@ -308,32 +537,34 @@ export default function OfficerDashboardScreen() {
         </Pressable>
       ) : null}
 
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+      >
         {tab === 'reports' ? (
           <View style={{ gap: 12 }}>
-            {/* The tong hop nhanh */}
             <View style={styles.kpiRow}>
               <View style={styles.kpiCard}>
-                <Text style={styles.kpiValue}>{reports.length}</Text>
-                <Text style={styles.kpiLabel}>Tổng tin báo</Text>
+                <Text style={styles.kpiValue}>{openCount}</Text>
+                <Text style={styles.kpiLabel}>Cần xử lý</Text>
               </View>
               <View style={[styles.kpiCard, urgentCount > 0 && { borderColor: COLORS.accent }]}>
                 <Text style={[styles.kpiValue, { color: COLORS.accent }]}>{urgentCount}</Text>
                 <Text style={styles.kpiLabel}>Khẩn cấp</Text>
               </View>
               <View style={styles.kpiCard}>
-                <Text style={[styles.kpiValue, { color: COLORS.gold }]}>{openCount}</Text>
-                <Text style={styles.kpiLabel}>Đang xử lý</Text>
+                <Text style={[styles.kpiValue, { color: COLORS.gold }]}>{suspectCount}</Text>
+                <Text style={styles.kpiLabel}>Ngoài xã / Nghi giả</Text>
               </View>
             </View>
 
-            {/* Bo loc tin bao */}
             <View style={styles.filterRow}>
               {[
                 { key: 'ALL' as ReportFilter, label: 'Tất cả' },
                 { key: 'KHAN_CAP' as ReportFilter, label: 'Khẩn cấp' },
                 { key: 'OPEN' as ReportFilter, label: 'Chưa xong' },
-                { key: 'DA_XU_LY' as ReportFilter, label: 'Đã xử lý' },
+                { key: 'SUSPECT' as ReportFilter, label: 'Ngoài xã / Nghi giả' },
               ].map((f) => (
                 <Pressable
                   key={f.key}
@@ -355,7 +586,6 @@ export default function OfficerDashboardScreen() {
               </Pressable>
             </View>
 
-            {/* Chi tiet tin bao dang chon */}
             {selectedReport ? (
               <View style={styles.detailCard}>
                 <View style={styles.rowBetween}>
@@ -364,14 +594,58 @@ export default function OfficerDashboardScreen() {
                     <Ionicons name="close" size={20} color={COLORS.textMuted} />
                   </Pressable>
                 </View>
+
                 <Text style={styles.detailTitle}>{selectedReport.title}</Text>
                 <Text style={styles.detailDesc}>{selectedReport.description}</Text>
+
+                {/* Huy hieu tin cay & dia ban (chong tin gia ngoai tinh) */}
+                <View style={styles.badgeRow}>
+                  {(() => {
+                    const g = formatGeoStatus(selectedReport.geoStatus, selectedReport.distanceKm);
+                    const t = formatTrustScore(selectedReport.trustScore);
+                    return (
+                      <>
+                        <View style={[styles.badge, { backgroundColor: g.bg }]}>
+                          <Text style={[styles.badgeText, { color: g.color }]}>{g.label}</Text>
+                        </View>
+                        <View style={[styles.badge, { backgroundColor: t.bg }]}>
+                          <Text style={[styles.badgeText, { color: t.color }]}>{t.label}</Text>
+                        </View>
+                      </>
+                    );
+                  })()}
+                </View>
+
+                {selectedReport.trustReason ? (
+                  <Text style={styles.trustReasonText}>
+                    Đánh giá nguồn tin: {selectedReport.trustReason}
+                  </Text>
+                ) : null}
+
+                {selectedReport.locationAddress ? (
+                  <Text style={styles.detailMeta}>
+                    Vị trí ghi nhận: {selectedReport.locationAddress}
+                  </Text>
+                ) : null}
+
                 <Text style={styles.detailMeta}>
                   {formatCategory(selectedReport.category)} · {selectedReport.areaName}
                 </Text>
                 <Text style={styles.detailMeta}>
                   Người báo tin: {selectedReport.reporterName} · {selectedReport.reporterPhone}
                 </Text>
+
+                {/* Anh hien truong da xoa EXIF */}
+                {reportPhotoUrl ? (
+                  <View style={styles.evidenceBox}>
+                    <Text style={styles.aiHintTitle}>Ảnh hiện trường đính kèm</Text>
+                    <Image
+                      source={{ uri: reportPhotoUrl }}
+                      style={styles.evidencePhoto}
+                      resizeMode="cover"
+                    />
+                  </View>
+                ) : null}
 
                 <View style={styles.aiHintBox}>
                   <Text style={styles.aiHintTitle}>Gợi ý quy trình xử lý</Text>
@@ -382,7 +656,7 @@ export default function OfficerDashboardScreen() {
                   style={styles.input}
                   value={officerNoteInput}
                   onChangeText={setOfficerNoteInput}
-                  placeholder="Ghi chú kết quả xác minh gửi công dân..."
+                  placeholder="Ghi chú kết quả xác minh..."
                   placeholderTextColor={COLORS.textLight}
                 />
 
@@ -407,6 +681,14 @@ export default function OfficerDashboardScreen() {
                   >
                     <Text style={styles.primaryBtnText}>Hoàn tất xử lý</Text>
                   </Pressable>
+                  {user.role === 'CHI_HUY' ? (
+                    <Pressable
+                      style={styles.dangerBtn}
+                      onPress={() => handleFlagFalse(selectedReport.id)}
+                    >
+                      <Text style={styles.primaryBtnText}>Đánh dấu tin giả & Chặn IP</Text>
+                    </Pressable>
+                  ) : null}
                 </View>
               </View>
             ) : null}
@@ -414,6 +696,7 @@ export default function OfficerDashboardScreen() {
             {filteredReports.map((r) => {
               const pInfo = formatPriority(r.priority);
               const sInfo = formatStatus(r.status);
+              const gInfo = formatGeoStatus(r.geoStatus, r.distanceKm);
               return (
                 <Pressable
                   key={r.id}
@@ -440,9 +723,16 @@ export default function OfficerDashboardScreen() {
                   </View>
                   <Text style={styles.cardTitle}>{r.title}</Text>
                   <Text style={styles.cardSub}>{r.aiSummary}</Text>
-                  <Text style={styles.cardFooter}>
-                    {r.areaName} · {formatTimeVi(r.createdAt)}
-                  </Text>
+                  <View style={styles.metaFooterRow}>
+                    <Text style={styles.cardFooter}>
+                      {r.areaName} · {formatTimeVi(r.createdAt)}
+                    </Text>
+                    {r.geoStatus === 'NGOAI_DIA_BAN' ? (
+                      <View style={[styles.badge, { backgroundColor: gInfo.bg }]}>
+                        <Text style={[styles.badgeText, { color: gInfo.color }]}>{gInfo.label}</Text>
+                      </View>
+                    ) : null}
+                  </View>
                 </Pressable>
               );
             })}
@@ -504,7 +794,14 @@ export default function OfficerDashboardScreen() {
 
         {tab === 'forms' ? (
           <View style={{ gap: 12 }}>
-            <Text style={styles.sectionTitle}>Soạn thảo biên bản điện tử</Text>
+            <View style={styles.rowBetween}>
+              <Text style={styles.sectionTitle}>Soạn thảo biên bản điện tử</Text>
+              <Pressable style={styles.qrBtn} onPress={() => setQrTarget('form')}>
+                <Ionicons name="qr-code-outline" size={16} color={COLORS.primary} />
+                <Text style={styles.qrBtnText}>Quét QR CCCD</Text>
+              </Pressable>
+            </View>
+
             <View style={styles.chipsWrap}>
               {[
                 { key: 'VPHC' as const, label: 'Biên bản VPHC' },
@@ -514,7 +811,11 @@ export default function OfficerDashboardScreen() {
                 <Pressable
                   key={f.key}
                   style={[styles.chip, formType === f.key && styles.chipActive]}
-                  onPress={() => setFormType(f.key)}
+                  onPress={() => {
+                    setFormType(f.key);
+                    setSelectedReason('');
+                    setNarrative(buildSyncedNarrative(narrative, '', scannedCccd));
+                  }}
                 >
                   <Text style={[styles.chipText, formType === f.key && { color: COLORS.white }]}>
                     {f.label}
@@ -523,12 +824,39 @@ export default function OfficerDashboardScreen() {
               ))}
             </View>
 
-            <Text style={styles.label}>Tóm tắt nội dung vụ việc</Text>
+            <Text style={styles.label}>Lý do xử lý / Hành vi vi phạm</Text>
+            <View style={styles.chipsWrap}>
+              {REASON_PRESETS[formType].map((preset) => (
+                <Pressable
+                  key={preset.label}
+                  style={[styles.chip, selectedReason === preset.label && styles.chipActive]}
+                  onPress={() => handleSelectReasonPreset(preset)}
+                >
+                  <Text
+                    style={[
+                      styles.chipText,
+                      selectedReason === preset.label && { color: COLORS.white },
+                    ]}
+                  >
+                    {preset.label}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+            <TextInput
+              style={styles.input}
+              value={selectedReason}
+              onChangeText={handleReasonTextChange}
+              placeholder="Chọn nhanh ở trên hoặc nhập lý do lập biên bản..."
+              placeholderTextColor={COLORS.textLight}
+            />
+
+            <Text style={styles.label}>Tóm tắt diễn biến vụ việc</Text>
             <TextInput
               style={[styles.input, { minHeight: 96, textAlignVertical: 'top' }]}
               value={narrative}
               onChangeText={setNarrative}
-              placeholder="Nhập diễn biến vụ việc, thông tin người liên quan..."
+              placeholder="Quét QR CCCD, chọn lý do xử lý hoặc nhập trực tiếp diễn biến vụ việc..."
               placeholderTextColor={COLORS.textLight}
               multiline
             />
@@ -546,9 +874,11 @@ export default function OfficerDashboardScreen() {
                   <Ionicons name="shield-checkmark" size={18} color={COLORS.success} />
                   <View style={{ flex: 1 }}>
                     <Text style={styles.piiTitle}>{draft.piiMaskingProof}</Text>
-                    <Text style={styles.piiSub}>
-                      Dữ liệu đã ẩn danh trước khi gửi AI: {draft.maskedPromptSentToAi}
-                    </Text>
+                    {draft.maskedPromptSentToAi ? (
+                      <Text style={styles.piiSub}>
+                        Dữ liệu ẩn danh gửi AI: {draft.maskedPromptSentToAi}
+                      </Text>
+                    ) : null}
                   </View>
                 </View>
 
@@ -570,6 +900,35 @@ export default function OfficerDashboardScreen() {
                   value={draft.citizenCccd}
                   onChangeText={(v) => setDraft({ ...draft, citizenCccd: v })}
                 />
+                {draft.dateOfBirth || draft.permanentAddress ? (
+                  <>
+                    <Text style={styles.label}>Ngày sinh & Giới tính</Text>
+                    <TextInput
+                      style={styles.input}
+                      value={`${draft.dateOfBirth || ''}${draft.gender ? ' · ' + draft.gender : ''}`}
+                      onChangeText={(v) => setDraft({ ...draft, dateOfBirth: v })}
+                    />
+                    <Text style={styles.label}>Nơi thường trú</Text>
+                    <TextInput
+                      style={styles.input}
+                      value={draft.permanentAddress || ''}
+                      onChangeText={(v) => setDraft({ ...draft, permanentAddress: v })}
+                    />
+                  </>
+                ) : null}
+                <Text style={styles.label}>Lý do xử lý / Hành vi vi phạm</Text>
+                <TextInput
+                  style={styles.input}
+                  value={draft.reason || ''}
+                  onChangeText={(v) => setDraft({ ...draft, reason: v })}
+                  multiline
+                />
+                <Text style={styles.label}>Địa điểm lập biên bản</Text>
+                <TextInput
+                  style={styles.input}
+                  value={draft.location || ''}
+                  onChangeText={(v) => setDraft({ ...draft, location: v })}
+                />
                 <Text style={styles.label}>Căn cứ pháp lý</Text>
                 <TextInput
                   style={styles.input}
@@ -582,6 +941,13 @@ export default function OfficerDashboardScreen() {
                   style={styles.input}
                   value={draft.expectedPenalty}
                   onChangeText={(v) => setDraft({ ...draft, expectedPenalty: v })}
+                  multiline
+                />
+                <Text style={styles.label}>Ý kiến của người liên quan / vi phạm</Text>
+                <TextInput
+                  style={styles.input}
+                  value={draft.citizenStatement || ''}
+                  onChangeText={(v) => setDraft({ ...draft, citizenStatement: v })}
                   multiline
                 />
 
@@ -598,7 +964,13 @@ export default function OfficerDashboardScreen() {
             <HotspotMap hotspots={hotspots} />
 
             <View style={styles.card}>
-              <Text style={styles.sectionTitle}>Ghi nhận hiện trường</Text>
+              <View style={styles.rowBetween}>
+                <Text style={styles.sectionTitle}>Ghi nhận hiện trường</Text>
+                <Pressable style={styles.qrBtn} onPress={() => setQrTarget('field')}>
+                  <Ionicons name="qr-code-outline" size={16} color={COLORS.primary} />
+                  <Text style={styles.qrBtnText}>Quét QR CCCD</Text>
+                </Pressable>
+              </View>
               <View style={styles.chipsWrap}>
                 {[
                   { key: 'KIEM_TRA_CU_TRU' as const, label: 'Kiểm tra cư trú' },
@@ -634,7 +1006,7 @@ export default function OfficerDashboardScreen() {
               <View style={styles.fieldBtnRow}>
                 <Pressable style={styles.secondaryBtn} onPress={handleCaptureFieldGps}>
                   <Text style={styles.secondaryBtnText}>
-                    {logCoords ? 'Đã gắn tọa độ' : 'Gắn vị trí hiện tại'}
+                    {logCoords ? 'Đã định vị GPS' : 'Gắn vị trí hiện tại'}
                   </Text>
                 </Pressable>
                 <Pressable style={[styles.primaryBtn, { flex: 1 }]} onPress={handleAddFieldLog}>
@@ -656,6 +1028,23 @@ export default function OfficerDashboardScreen() {
                 </Text>
               </View>
             ))}
+
+            {user.role === 'CHI_HUY' && blockedIps.length > 0 ? (
+              <View style={styles.card}>
+                <Text style={styles.sectionTitle}>Danh sách nguồn bị tạm khóa do báo giả</Text>
+                {blockedIps.map((b) => (
+                  <View key={b.id} style={styles.auditRow}>
+                    <View style={styles.rowBetween}>
+                      <Text style={styles.auditActor}>IP: {b.ipAddress}</Text>
+                      <Pressable style={styles.secondaryBtn} onPress={() => handleUnblockIp(b.id)}>
+                        <Text style={styles.secondaryBtnText}>Gỡ khóa</Text>
+                      </Pressable>
+                    </View>
+                    <Text style={styles.auditDetail}>{b.reason}</Text>
+                  </View>
+                ))}
+              </View>
+            ) : null}
 
             {user.role === 'CHI_HUY' ? (
               <View style={styles.card}>
@@ -682,6 +1071,12 @@ export default function OfficerDashboardScreen() {
           </View>
         ) : null}
       </ScrollView>
+
+      <CccdQrModal
+        visible={qrTarget !== null}
+        onClose={() => setQrTarget(null)}
+        onParsed={handleCccdQrParsed}
+      />
     </View>
   );
 }
@@ -753,18 +1148,18 @@ const styles = StyleSheet.create({
     ...SHADOW,
   },
   kpiValue: { fontSize: 21, fontWeight: '800', color: COLORS.primary },
-  kpiLabel: { fontSize: 12, color: COLORS.textMuted, fontWeight: '600', marginTop: 2 },
+  kpiLabel: { fontSize: 11.5, color: COLORS.textMuted, fontWeight: '600', marginTop: 2 },
   filterRow: { flexDirection: 'row', alignItems: 'center', gap: 7, flexWrap: 'wrap' },
   filterPill: {
     backgroundColor: COLORS.card,
     borderWidth: 1,
     borderColor: COLORS.border,
     borderRadius: 20,
-    paddingHorizontal: 12,
+    paddingHorizontal: 11,
     paddingVertical: 7,
   },
   filterPillActive: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
-  filterPillText: { fontSize: 12.5, fontWeight: '600', color: COLORS.textMuted },
+  filterPillText: { fontSize: 12, fontWeight: '600', color: COLORS.textMuted },
   filterPillTextActive: { color: COLORS.white },
   refreshIconBtn: {
     marginLeft: 'auto',
@@ -778,10 +1173,21 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
-  badgeRow: { flexDirection: 'row', gap: 6 },
+  metaFooterRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
+  badgeRow: { flexDirection: 'row', gap: 6, flexWrap: 'wrap' },
   badge: { paddingHorizontal: 9, paddingVertical: 3, borderRadius: 20 },
   badgeText: { fontSize: 11.5, fontWeight: '700' },
   sectionTitle: { fontSize: 15.5, fontWeight: '800', color: COLORS.primary, marginBottom: 4 },
+  qrBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: COLORS.primarySoft,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: 9,
+  },
+  qrBtnText: { fontSize: 12.5, fontWeight: '700', color: COLORS.primary },
   card: {
     backgroundColor: COLORS.card,
     borderRadius: 14,
@@ -807,6 +1213,9 @@ const styles = StyleSheet.create({
   detailTitle: { fontSize: 16, fontWeight: '800', color: COLORS.text },
   detailDesc: { fontSize: 14, color: COLORS.text, lineHeight: 20 },
   detailMeta: { fontSize: 13, color: COLORS.textMuted },
+  trustReasonText: { fontSize: 12.5, color: COLORS.textMuted, fontStyle: 'italic' },
+  evidenceBox: { gap: 6, marginTop: 2 },
+  evidencePhoto: { width: '100%', height: 190, borderRadius: 11, backgroundColor: COLORS.surface },
   aiHintBox: { backgroundColor: COLORS.white, padding: 11, borderRadius: 10, borderWidth: 1, borderColor: COLORS.border },
   aiHintTitle: { fontSize: 12, fontWeight: '700', color: COLORS.primary },
   aiHintText: { fontSize: 13, color: COLORS.text, marginTop: 3, lineHeight: 19 },
@@ -851,6 +1260,13 @@ const styles = StyleSheet.create({
     paddingVertical: 11,
     paddingHorizontal: 14,
     borderRadius: 10,
+    alignItems: 'center',
+  },
+  dangerBtn: {
+    backgroundColor: COLORS.accent,
+    paddingVertical: 10,
+    paddingHorizontal: 13,
+    borderRadius: 9,
     alignItems: 'center',
   },
   secondaryBtn: {

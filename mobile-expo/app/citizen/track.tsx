@@ -49,7 +49,7 @@ export default function TrackReportScreen() {
   const priorityInfo = data ? formatPriority(data.priority) : null;
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
       <Text style={styles.label}>Mã tin báo</Text>
       <View style={styles.row}>
         <TextInput

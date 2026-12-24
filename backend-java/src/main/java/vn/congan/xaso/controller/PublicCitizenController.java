@@ -1,8 +1,10 @@
 package vn.congan.xaso.controller;
 
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -11,6 +13,7 @@ import vn.congan.xaso.entity.Area;
 import vn.congan.xaso.entity.CitizenReport;
 import vn.congan.xaso.repository.AreaRepository;
 import vn.congan.xaso.repository.CitizenReportRepository;
+import vn.congan.xaso.security.RateLimitFilter;
 import vn.congan.xaso.service.*;
 
 import java.io.IOException;
@@ -29,7 +32,11 @@ public class PublicCitizenController {
     private final ReportTriageService triageService;
     private final ImageSanitizerService imageSanitizerService;
     private final AlertBroadcaster alertBroadcaster;
+    private final AntiSabotageService antiSabotageService;
+    private final AuditLogService auditLogService;
     private final LlmClient llmClient;
+    private final String unitName;
+    private final String hotline;
 
     public PublicCitizenController(AreaRepository areaRepository,
                                    CitizenReportRepository reportRepository,
@@ -37,14 +44,22 @@ public class PublicCitizenController {
                                    ReportTriageService triageService,
                                    ImageSanitizerService imageSanitizerService,
                                    AlertBroadcaster alertBroadcaster,
-                                   LlmClient llmClient) {
+                                   AntiSabotageService antiSabotageService,
+                                   AuditLogService auditLogService,
+                                   LlmClient llmClient,
+                                   @Value("${app.unit.name:CÔNG AN XÃ TÂN PHÚ}") String unitName,
+                                   @Value("${app.unit.hotline:113}") String hotline) {
         this.areaRepository = areaRepository;
         this.reportRepository = reportRepository;
         this.legalRagService = legalRagService;
         this.triageService = triageService;
         this.imageSanitizerService = imageSanitizerService;
         this.alertBroadcaster = alertBroadcaster;
+        this.antiSabotageService = antiSabotageService;
+        this.auditLogService = auditLogService;
         this.llmClient = llmClient;
+        this.unitName = unitName;
+        this.hotline = hotline;
     }
 
     @GetMapping("/health-info")
@@ -52,15 +67,32 @@ public class PublicCitizenController {
         return Map.of(
                 "status", "UP",
                 "service", "Trợ lý ảo Công an xã số",
+                "unitName", unitName,
+                "hotline", hotline,
                 "aiMode", llmClient.getActiveMode(),
                 "aiModel", llmClient.getActiveModelLabel(),
-                "piiProtection", "AES-256-GCM At-Rest + PII Masking + EXIF Strip"
+                "piiProtection", "AES-256-GCM + PII Masking + EXIF Strip + Geofencing"
         );
     }
 
     @GetMapping("/areas")
     public List<Area> getAreas() {
         return areaRepository.findAll();
+    }
+
+    @GetMapping("/areas/nearest")
+    public ResponseEntity<?> findNearestArea(@RequestParam double lat, @RequestParam double lng) {
+        List<Area> areas = areaRepository.findAll();
+        if (areas.isEmpty()) {
+            return ResponseEntity.notFound().build();
+        }
+        AntiSabotageService.AreaMatch match = antiSabotageService.findNearestArea(lat, lng, areas);
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("area", match.area());
+        body.put("areaDistanceKm", match.areaDistanceKm());
+        body.put("geoStatus", match.communeGeoStatus().name());
+        body.put("communeDistanceKm", match.communeDistanceKm());
+        return ResponseEntity.ok(body);
     }
 
     @GetMapping("/quick-questions")
@@ -75,13 +107,27 @@ public class PublicCitizenController {
     }
 
     @PostMapping("/assistant/ask")
-    public LegalRagService.RagAnswer askAssistant(@Valid @RequestBody AskRequest req) {
+    public LegalRagService.RagAnswer askAssistant(@Valid @RequestBody AskRequest req, HttpServletRequest httpReq) {
+        if (antiSabotageService.isPromptInjection(req.question())) {
+            auditLogService.record("citizen", "PUBLIC", "PROMPT_INJECTION_BLOCKED", "assistant",
+                    "Chặn truy vấn có dấu hiệu tấn công Prompt Injection", httpReq);
+            return new LegalRagService.RagAnswer(
+                    "Yêu cầu này nằm ngoài phạm vi hỗ trợ thủ tục hành chính và pháp luật của Công an cấp xã.",
+                    List.of(),
+                    List.of(),
+                    null,
+                    null,
+                    "Đã kích hoạt lớp bảo vệ chống thao túng AI.",
+                    llmClient.getActiveModelLabel(),
+                    null
+            );
+        }
         return legalRagService.ask(req.question(), false);
     }
 
     @PostMapping(value = "/reports", consumes = MediaType.APPLICATION_JSON_VALUE)
-    public ResponseEntity<?> submitReportJson(@Valid @RequestBody ReportSubmitRequest req) {
-        return ResponseEntity.ok(createAndTriageReport(req, null));
+    public ResponseEntity<?> submitReportJson(@Valid @RequestBody ReportSubmitRequest req, HttpServletRequest httpReq) {
+        return ResponseEntity.ok(createAndTriageReport(req, null, httpReq));
     }
 
     @PostMapping(value = "/reports/with-photo", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -95,13 +141,17 @@ public class PublicCitizenController {
             @RequestParam(value = "reporterPhone", required = false) String reporterPhone,
             @RequestParam(value = "latitude", required = false) Double latitude,
             @RequestParam(value = "longitude", required = false) Double longitude,
-            @RequestPart(value = "photo", required = false) MultipartFile photo
+            @RequestParam(value = "locationAddress", required = false) String locationAddress,
+            @RequestParam(value = "website", required = false) String honeypot,
+            @RequestPart(value = "photo", required = false) MultipartFile photo,
+            HttpServletRequest httpReq
     ) throws IOException {
         String sanitizedImage = imageSanitizerService.saveSanitizedImage(photo);
         ReportSubmitRequest req = new ReportSubmitRequest(
-                category, title, description, areaId, anonymous, reporterName, reporterPhone, latitude, longitude
+                category, title, description, areaId, anonymous,
+                reporterName, reporterPhone, latitude, longitude, locationAddress, honeypot
         );
-        return ResponseEntity.ok(createAndTriageReport(req, sanitizedImage));
+        return ResponseEntity.ok(createAndTriageReport(req, sanitizedImage, httpReq));
     }
 
     @GetMapping("/reports/track/{trackingCode}")
@@ -125,14 +175,27 @@ public class PublicCitizenController {
                         .body(Map.of("error", "Không tìm thấy mã tin báo " + trackingCode)));
     }
 
-    private Map<String, Object> createAndTriageReport(ReportSubmitRequest req, String sanitizedImagePath) {
+    private Map<String, Object> createAndTriageReport(
+            ReportSubmitRequest req, String sanitizedImagePath, HttpServletRequest httpReq) {
+        String clientIp = RateLimitFilter.extractClientIp(httpReq);
+        antiSabotageService.assertNotBlockedOrFlooding(clientIp, req.title(), req.description(), req.website());
+
         Area area = areaRepository.findById(req.areaId())
                 .orElseThrow(() -> new IllegalArgumentException("Khu vực không tồn tại."));
 
         long seq = reportRepository.count() + 1;
         String code = String.format("TB-%d-%04d", Year.now().getValue(), seq);
 
+        // 1. Kiem tra Geofencing (trong hay ngoai ban kinh dia ban xa)
+        AntiSabotageService.GeoCheck geo = antiSabotageService.evaluateGeo(req.latitude(), req.longitude());
+
+        // 2. AI phan loai muc do
         ReportTriageService.TriageResult triage = triageService.classify(req.title(), req.description(), req.category());
+
+        // 3. Cham diem tin cay & loc chong pha / bao gia tu ngoai tinh
+        AntiSabotageService.TrustAssessment trust = antiSabotageService.assessTrust(
+                req.title(), req.description(), geo, req.anonymous(), sanitizedImagePath != null, triage.priority()
+        );
 
         CitizenReport report = new CitizenReport();
         report.setTrackingCode(code);
@@ -147,18 +210,33 @@ public class PublicCitizenController {
         report.setArea(area);
         report.setLatitude(req.latitude() != null ? req.latitude() : area.getCenterLat());
         report.setLongitude(req.longitude() != null ? req.longitude() : area.getCenterLng());
+        report.setLocationAddress(req.locationAddress());
+        report.setGeoStatus(geo.status());
+        report.setDistanceKm(geo.distanceKm());
+        report.setTrustScore(trust.score());
+        report.setTrustReason(trust.reason());
+        report.setSourceIp(clientIp);
         report.setImagePath(sanitizedImagePath);
-        report.setPriority(triage.priority());
-        report.setStatus(triage.priority() == CitizenReport.Priority.TIN_RAC
-                ? CitizenReport.Status.DA_LOC_RAC
-                : CitizenReport.Status.MOI_TIEP_NHAN);
+        report.setPriority(trust.adjustedPriority());
+
+        if (trust.suspectedSabotage()) {
+            report.setStatus(CitizenReport.Status.TIN_GIA_PHA_HOAI);
+            auditLogService.record("citizen", "PUBLIC", "SUSPECTED_SABOTAGE", code,
+                    "Cách ly tin nghi ngờ chống phá/báo giả từ IP " + clientIp, httpReq);
+        } else if (trust.adjustedPriority() == CitizenReport.Priority.TIN_RAC) {
+            report.setStatus(CitizenReport.Status.DA_LOC_RAC);
+        } else {
+            report.setStatus(CitizenReport.Status.MOI_TIEP_NHAN);
+        }
+
         report.setAiSummary(triage.summary());
         report.setAiSuggestedAction(triage.suggestedAction());
 
         CitizenReport saved = reportRepository.save(report);
 
-        // Day canh bao thoi gian thuc (SSE) toi Chi huy & CSKV khu vuc
-        if (saved.getPriority() != CitizenReport.Priority.TIN_RAC) {
+        // Chi day coi bao dong thoi gian thuc khi khong phai tin rac / pha hoai
+        if (saved.getPriority() != CitizenReport.Priority.TIN_RAC
+                && saved.getStatus() != CitizenReport.Status.TIN_GIA_PHA_HOAI) {
             alertBroadcaster.broadcastReport(saved);
         }
 
@@ -166,11 +244,16 @@ public class PublicCitizenController {
         res.put("trackingCode", saved.getTrackingCode());
         res.put("priority", saved.getPriority().name());
         res.put("status", saved.getStatus().name());
+        res.put("geoStatus", saved.getGeoStatus().name());
+        res.put("distanceKm", saved.getDistanceKm());
+        res.put("trustScore", saved.getTrustScore());
         res.put("aiSummary", saved.getAiSummary());
         res.put("exifStripped", sanitizedImagePath != null);
         res.put("message", saved.getPriority() == CitizenReport.Priority.KHAN_CAP
-                ? "Tin báo được AI xác định KHẨN CẤP và đã chuyển ngay tới Chỉ huy & CSKV khu vực!"
-                : "Đã tiếp nhận tin báo thành công. Lưu mã tra cứu để theo dõi tiến độ xử lý.");
+                ? "Tin báo đã được xác định Khẩn cấp và chuyển ngay đến Chỉ huy cùng Cảnh sát khu vực."
+                : (saved.getGeoStatus() == CitizenReport.GeoStatus.NGOAI_DIA_BAN
+                    ? "Đã tiếp nhận tin báo gửi từ ngoài địa bàn. Trực ban Công an xã sẽ kiểm tra, xác minh nguồn tin."
+                    : "Đã tiếp nhận tin báo thành công. Lưu mã tra cứu để theo dõi tiến độ xử lý."));
         return res;
     }
 
@@ -185,6 +268,8 @@ public class PublicCitizenController {
             String reporterName,
             String reporterPhone,
             Double latitude,
-            Double longitude
+            Double longitude,
+            String locationAddress,
+            String website // Honeypot chong bot tu dong
     ) {}
 }

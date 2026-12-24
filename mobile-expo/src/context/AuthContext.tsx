@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
+import { Platform } from 'react-native';
 import { api, OfficerProfile } from '@/lib/api';
 import { deleteSecureItem, getSecureItem, saveSecureItem } from '@/lib/storage';
 
@@ -21,12 +22,29 @@ const AuthContext = createContext<AuthContextValue>({
 const TOKEN_KEY = 'caxs_officer_token';
 const USER_KEY = 'caxs_officer_user';
 
+function readWebInitial<T>(key: string, parseJson = false): T | null {
+  if (Platform.OS !== 'web' || typeof window === 'undefined' || !window.sessionStorage) {
+    return null;
+  }
+  try {
+    const val = window.sessionStorage.getItem(key);
+    if (!val) return null;
+    return (parseJson ? JSON.parse(val) : val) as T;
+  } catch {
+    return null;
+  }
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [token, setToken] = useState<string | null>(null);
-  const [user, setUser] = useState<OfficerProfile | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [token, setToken] = useState<string | null>(() => readWebInitial<string>(TOKEN_KEY));
+  const [user, setUser] = useState<OfficerProfile | null>(() => readWebInitial<OfficerProfile>(USER_KEY, true));
+  const [loading, setLoading] = useState(Platform.OS !== 'web');
 
   useEffect(() => {
+    if (Platform.OS === 'web') {
+      setLoading(false);
+      return;
+    }
     (async () => {
       try {
         const savedToken = await getSecureItem(TOKEN_KEY);
@@ -43,17 +61,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const login = async (username: string, password: string, otp: string) => {
     const res = await api.login(username, password, otp);
-    setToken(res.token);
-    setUser(res.user);
     await saveSecureItem(TOKEN_KEY, res.token);
     await saveSecureItem(USER_KEY, JSON.stringify(res.user));
+    setToken(res.token);
+    setUser(res.user);
   };
 
   const logout = async () => {
-    setToken(null);
-    setUser(null);
     await deleteSecureItem(TOKEN_KEY);
     await deleteSecureItem(USER_KEY);
+    setToken(null);
+    setUser(null);
   };
 
   return (

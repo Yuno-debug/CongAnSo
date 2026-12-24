@@ -1,30 +1,43 @@
-import React, { useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Linking, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { IosInstallBanner } from '@/components/IosInstallBanner';
 import { useAuth } from '@/context/AuthContext';
-import { getApiBaseUrl, setApiBaseUrl } from '@/lib/api';
+import { api, getApiBaseUrl, setApiBaseUrl } from '@/lib/api';
 import { COLORS, SHADOW } from '@/theme';
 
-export default function HomeScreen() {
+export default function LandingScreen() {
   const router = useRouter();
   const { user } = useAuth();
+  const [unitName, setUnitName] = useState('CÔNG AN XÃ TÂN PHÚ');
+  const [hotline, setHotline] = useState('113');
   const [serverModal, setServerModal] = useState(false);
   const [apiInput, setApiInput] = useState(getApiBaseUrl());
+
+  useEffect(() => {
+    api
+      .getHealthInfo()
+      .then((info) => {
+        if (info.unitName) setUnitName(info.unitName);
+        if (info.hotline) setHotline(info.hotline);
+      })
+      .catch(() => {});
+  }, []);
 
   return (
     <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
       <IosInstallBanner />
 
+      {/* Hero than thien cho ba con - dung ngay khong can dang nhap */}
       <View style={styles.hero}>
         <View style={styles.heroHeaderRow}>
           <View style={styles.emblem}>
             <Ionicons name="shield-checkmark" size={26} color="#FDE047" />
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={styles.heroBadge}>CỔNG DỊCH VỤ SỐ CẤP XÃ</Text>
-            <Text style={styles.heroTitle}>Công an xã số</Text>
+            <Text style={styles.heroUnit}>{unitName}</Text>
+            <Text style={styles.heroTitle}>Kính chào bà con!</Text>
           </View>
           <Pressable
             style={({ pressed }) => [styles.settingsBtn, pressed && { opacity: 0.7 }]}
@@ -37,93 +50,130 @@ export default function HomeScreen() {
         </View>
 
         <Text style={styles.heroSub}>
-          Hỗ trợ Nhân dân tra cứu thủ tục, phản ánh an ninh trật tự nhanh chóng và hiện đại hóa công tác quản lý địa bàn.
+          Cổng hỗ trợ trực tuyến Công an xã số. Bà con có thể hỏi thủ tục hành chính, gửi phản ánh an ninh trật tự hoặc tra cứu tiến độ ngay mà không cần đăng nhập.
         </Text>
+
+        {/* Nut hanh dong nhanh noi bat ngay tren Landing Hero */}
+        <View style={styles.heroCtaRow}>
+          <Pressable
+            style={({ pressed }) => [styles.heroPrimaryBtn, pressed && { opacity: 0.9 }]}
+            onPress={() => router.push('/citizen/assistant')}
+          >
+            <Ionicons name="chatbubbles" size={18} color={COLORS.primary} />
+            <Text style={styles.heroPrimaryText}>Hỏi thủ tục ngay</Text>
+          </Pressable>
+
+          <Pressable
+            style={({ pressed }) => [styles.heroUrgentBtn, pressed && { opacity: 0.9 }]}
+            onPress={() => router.push('/citizen/report')}
+          >
+            <Ionicons name="megaphone" size={18} color={COLORS.white} />
+            <Text style={styles.heroUrgentText}>Báo tin ANTT</Text>
+          </Pressable>
+        </View>
 
         <View style={styles.trustRow}>
           <View style={styles.trustItem}>
-            <Ionicons name="lock-closed-outline" size={14} color="#86EFAC" />
-            <Text style={styles.trustText}>Bảo mật dữ liệu cá nhân</Text>
+            <Ionicons name="checkmark-circle" size={14} color="#86EFAC" />
+            <Text style={styles.trustText}>Không cần đăng nhập</Text>
           </View>
-          <View style={styles.trustDot} />
           <View style={styles.trustItem}>
-            <Ionicons name="flash-outline" size={14} color="#FDE047" />
-            <Text style={styles.trustText}>Phản hồi 24/7</Text>
+            <Ionicons name="lock-closed" size={14} color="#FDE047" />
+            <Text style={styles.trustText}>Hỗ trợ ẩn danh an toàn</Text>
           </View>
         </View>
       </View>
 
-      <Text style={styles.sectionTitle}>Tiện ích cho Nhân dân</Text>
-
-      <View style={styles.cardList}>
+      {/* Luoi 4 dich vu nhan dan - 1 cham la vao dung luon */}
+      <Text style={styles.sectionTitle}>Dịch vụ cho Nhân dân</Text>
+      <View style={styles.grid2}>
         <Pressable
-          style={({ pressed }) => [styles.actionCard, pressed && styles.cardPressed]}
+          style={({ pressed }) => [styles.tileCard, pressed && styles.cardPressed]}
           onPress={() => router.push('/citizen/assistant')}
         >
-          <View style={[styles.iconBox, { backgroundColor: COLORS.primarySoft }]}>
-            <Ionicons name="chatbubbles" size={24} color={COLORS.primary} />
+          <View style={[styles.tileIcon, { backgroundColor: COLORS.primarySoft }]}>
+            <Ionicons name="chatbubbles-outline" size={24} color={COLORS.primary} />
           </View>
-          <View style={styles.cardBody}>
-            <Text style={styles.cardTitle}>Hỏi đáp thủ tục hành chính</Text>
-            <Text style={styles.cardDesc}>
-              Tra cứu tạm trú, lưu trú, thường trú, VNeID và danh sách giấy tờ cần chuẩn bị
-            </Text>
-          </View>
-          <Ionicons name="chevron-forward" size={20} color={COLORS.textLight} />
+          <Text style={styles.tileTitle}>Hỏi đáp thủ tục</Text>
+          <Text style={styles.tileDesc}>Tạm trú, lưu trú, VNeID, giấy tờ cần mang</Text>
         </Pressable>
 
         <Pressable
-          style={({ pressed }) => [styles.actionCard, pressed && styles.cardPressed]}
+          style={({ pressed }) => [styles.tileCard, pressed && styles.cardPressed]}
           onPress={() => router.push('/citizen/report')}
         >
-          <View style={[styles.iconBox, { backgroundColor: COLORS.accentSoft }]}>
-            <Ionicons name="megaphone" size={24} color={COLORS.accent} />
+          <View style={[styles.tileIcon, { backgroundColor: COLORS.accentSoft }]}>
+            <Ionicons name="alert-circle-outline" size={24} color={COLORS.accent} />
           </View>
-          <View style={styles.cardBody}>
-            <Text style={styles.cardTitle}>Gửi tin báo an ninh trật tự</Text>
-            <Text style={styles.cardDesc}>
-              Phản ánh sự việc kèm ảnh và vị trí, hỗ trợ gửi ẩn danh an toàn
-            </Text>
-          </View>
-          <Ionicons name="chevron-forward" size={20} color={COLORS.textLight} />
+          <Text style={styles.tileTitle}>Gửi tin báo ANTT</Text>
+          <Text style={styles.tileDesc}>Đính kèm ảnh, vị trí và tùy chọn ẩn danh</Text>
         </Pressable>
 
         <Pressable
-          style={({ pressed }) => [styles.actionCard, pressed && styles.cardPressed]}
+          style={({ pressed }) => [styles.tileCard, pressed && styles.cardPressed]}
           onPress={() => router.push('/citizen/track')}
         >
-          <View style={[styles.iconBox, { backgroundColor: COLORS.successSoft }]}>
-            <Ionicons name="document-text-outline" size={24} color={COLORS.success} />
+          <View style={[styles.tileIcon, { backgroundColor: COLORS.successSoft }]}>
+            <Ionicons name="search-outline" size={24} color={COLORS.success} />
           </View>
-          <View style={styles.cardBody}>
-            <Text style={styles.cardTitle}>Tra cứu tiến độ xử lý</Text>
-            <Text style={styles.cardDesc}>
-              Theo dõi tình trạng tiếp nhận và kết quả xác minh theo mã tin báo
-            </Text>
+          <Text style={styles.tileTitle}>Tra cứu tiến độ</Text>
+          <Text style={styles.tileDesc}>Xem kết quả xử lý theo mã tin báo</Text>
+        </Pressable>
+
+        <Pressable
+          style={({ pressed }) => [styles.tileCard, pressed && styles.cardPressed]}
+          onPress={() => Linking.openURL(`tel:${hotline}`).catch(() => {})}
+        >
+          <View style={[styles.tileIcon, { backgroundColor: COLORS.goldSoft }]}>
+            <Ionicons name="call-outline" size={24} color={COLORS.gold} />
           </View>
-          <Ionicons name="chevron-forward" size={20} color={COLORS.textLight} />
+          <Text style={styles.tileTitle}>Gọi trực ban gấp</Text>
+          <Text style={styles.tileDesc}>Đường dây nóng khẩn cấp {hotline}</Text>
         </Pressable>
       </View>
 
-      <Text style={styles.sectionTitle}>Phân hệ nội bộ</Text>
+      {/* Huong dan nhanh 3 buoc de ba con yen tam su dung */}
+      <View style={styles.guideCard}>
+        <Text style={styles.guideHeading}>Sử dụng đơn giản trong 3 bước</Text>
+        <View style={styles.guideSteps}>
+          <View style={styles.guideItem}>
+            <View style={styles.stepNum}><Text style={styles.stepNumText}>1</Text></View>
+            <Text style={styles.guideText}>Chọn mục cần hỗ trợ ngay bên trên, không cần tạo tài khoản.</Text>
+          </View>
+          <View style={styles.guideItem}>
+            <View style={styles.stepNum}><Text style={styles.stepNumText}>2</Text></View>
+            <Text style={styles.guideText}>Hỏi thủ tục hoặc gửi phản ánh kèm ảnh, vị trí khu vực.</Text>
+          </View>
+          <View style={styles.guideItem}>
+            <View style={styles.stepNum}><Text style={styles.stepNumText}>3</Text></View>
+            <Text style={styles.guideText}>Nhận hướng dẫn ngay tức thì hoặc lưu mã tra cứu kết quả xử lý.</Text>
+          </View>
+        </View>
+      </View>
 
+      {/* Cong danh rieng cho can bo */}
+      <Text style={styles.sectionTitle}>Dành cho cán bộ Công an xã</Text>
       <Pressable
         style={({ pressed }) => [styles.officerCard, pressed && styles.cardPressed]}
         onPress={() => router.push(user ? '/officer/dashboard' : '/officer/login')}
       >
         <View style={styles.officerIcon}>
-          <Ionicons name="shield" size={24} color="#FDE047" />
+          <Ionicons name="shield" size={23} color="#FDE047" />
         </View>
-        <View style={styles.cardBody}>
+        <View style={{ flex: 1 }}>
           <Text style={styles.officerTitle}>
-            {user ? `Cán bộ ${user.fullName}` : 'Cổng cán bộ Công an xã'}
+            {user ? `Cán bộ ${user.fullName}` : 'Đăng nhập Cổng nghiệp vụ'}
           </Text>
           <Text style={styles.officerDesc}>
-            Tiếp nhận tin báo địa bàn, tra cứu quy trình pháp luật và lập biên bản điện tử
+            Quản lý tin báo địa bàn, bản đồ điểm nóng, quét QR CCCD và lập biên bản điện tử
           </Text>
         </View>
         <Ionicons name="arrow-forward" size={20} color="#FDE047" />
       </Pressable>
+
+      <Text style={styles.legalNote}>
+        Lưu ý: Hành vi cố ý báo thông tin giả, sai sự thật có thể bị xử phạt theo Khoản 3 Điều 7 Nghị định 144/2021/NĐ-CP.
+      </Text>
 
       <Modal visible={serverModal} transparent animationType="fade">
         <View style={styles.modalBackdrop}>
@@ -138,7 +188,7 @@ export default function HomeScreen() {
               onChangeText={setApiInput}
               autoCapitalize="none"
               autoCorrect={false}
-              placeholder="http://192.168.1.x:8080"
+              placeholder="http://192.168.0.195:8080"
             />
             <View style={styles.modalActions}>
               <Pressable style={styles.btnGhost} onPress={() => setServerModal(false)}>
@@ -162,27 +212,27 @@ export default function HomeScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { padding: 16, paddingBottom: 36, maxWidth: 620, width: '100%', alignSelf: 'center' },
+  container: { padding: 16, paddingBottom: 36, maxWidth: 640, width: '100%', alignSelf: 'center' },
   hero: {
     backgroundColor: COLORS.primary,
-    borderRadius: 18,
+    borderRadius: 20,
     padding: 18,
-    marginBottom: 22,
+    marginBottom: 20,
     ...SHADOW,
   },
   heroHeaderRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   emblem: {
     width: 48,
     height: 48,
-    borderRadius: 14,
+    borderRadius: 15,
     backgroundColor: COLORS.accent,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1.5,
     borderColor: '#FDE047',
   },
-  heroBadge: { color: '#FDE047', fontSize: 10.5, fontWeight: '800', letterSpacing: 0.8 },
-  heroTitle: { color: COLORS.white, fontSize: 20, fontWeight: '800', marginTop: 1 },
+  heroUnit: { color: '#FDE047', fontSize: 11, fontWeight: '800', letterSpacing: 0.7 },
+  heroTitle: { color: COLORS.white, fontSize: 21, fontWeight: '800', marginTop: 1 },
   settingsBtn: {
     width: 36,
     height: 36,
@@ -191,32 +241,54 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  heroSub: { color: '#CBD5E1', fontSize: 13.5, lineHeight: 20, marginTop: 12 },
+  heroSub: { color: '#DCE6F1', fontSize: 13.5, lineHeight: 20, marginTop: 12 },
+  heroCtaRow: { flexDirection: 'row', gap: 10, marginTop: 16 },
+  heroPrimaryBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    backgroundColor: COLORS.white,
+    paddingVertical: 12,
+    borderRadius: 12,
+  },
+  heroPrimaryText: { color: COLORS.primary, fontSize: 14, fontWeight: '800' },
+  heroUrgentBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    backgroundColor: COLORS.accent,
+    paddingVertical: 12,
+    borderRadius: 12,
+  },
+  heroUrgentText: { color: COLORS.white, fontSize: 14, fontWeight: '800' },
   trustRow: {
     marginTop: 14,
     paddingTop: 12,
     borderTopWidth: 1,
     borderTopColor: 'rgba(255,255,255,0.12)',
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 8,
   },
   trustItem: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   trustText: { color: '#E2E8F0', fontSize: 12, fontWeight: '600' },
-  trustDot: { width: 4, height: 4, borderRadius: 2, backgroundColor: '#64748B' },
   sectionTitle: {
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: '800',
     color: COLORS.textMuted,
     textTransform: 'uppercase',
     letterSpacing: 0.5,
     marginBottom: 10,
   },
-  cardList: { gap: 11, marginBottom: 22 },
-  actionCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 13,
+  grid2: { flexDirection: 'row', flexWrap: 'wrap', gap: 11, marginBottom: 18 },
+  tileCard: {
+    width: '48.2%',
+    flexGrow: 1,
     backgroundColor: COLORS.card,
     borderRadius: 15,
     padding: 15,
@@ -225,16 +297,37 @@ const styles = StyleSheet.create({
     ...SHADOW,
   },
   cardPressed: { opacity: 0.9, transform: [{ scale: 0.99 }] },
-  iconBox: {
-    width: 46,
-    height: 46,
-    borderRadius: 13,
+  tileIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 10,
+  },
+  tileTitle: { fontSize: 15, fontWeight: '800', color: COLORS.text },
+  tileDesc: { fontSize: 12.5, color: COLORS.textMuted, marginTop: 4, lineHeight: 17 },
+  guideCard: {
+    backgroundColor: COLORS.card,
+    borderRadius: 15,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    marginBottom: 20,
+  },
+  guideHeading: { fontSize: 14.5, fontWeight: '800', color: COLORS.primary, marginBottom: 12 },
+  guideSteps: { gap: 10 },
+  guideItem: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  stepNum: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: COLORS.primarySoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  cardBody: { flex: 1 },
-  cardTitle: { fontSize: 15.5, fontWeight: '700', color: COLORS.text },
-  cardDesc: { fontSize: 13, color: COLORS.textMuted, marginTop: 3, lineHeight: 18 },
+  stepNumText: { fontSize: 12.5, fontWeight: '800', color: COLORS.primary },
+  guideText: { flex: 1, fontSize: 13, color: COLORS.textMuted, lineHeight: 18 },
   officerCard: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -245,15 +338,23 @@ const styles = StyleSheet.create({
     ...SHADOW,
   },
   officerIcon: {
-    width: 46,
-    height: 46,
-    borderRadius: 13,
+    width: 44,
+    height: 44,
+    borderRadius: 12,
     backgroundColor: 'rgba(255,255,255,0.12)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   officerTitle: { fontSize: 15.5, fontWeight: '700', color: COLORS.white },
   officerDesc: { fontSize: 12.5, color: '#CBD5E1', marginTop: 3, lineHeight: 18 },
+  legalNote: {
+    textAlign: 'center',
+    fontSize: 11.5,
+    color: COLORS.textLight,
+    marginTop: 18,
+    lineHeight: 17,
+    paddingHorizontal: 8,
+  },
   modalBackdrop: {
     flex: 1,
     backgroundColor: 'rgba(15,41,66,0.55)',

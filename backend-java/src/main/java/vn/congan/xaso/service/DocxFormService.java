@@ -128,10 +128,21 @@ public class DocxFormService {
             addBodyParagraph(doc, "Chúng tôi gồm:", true);
             addBodyParagraph(doc, "1. Người lập biên bản: " + safe(officerRank, "Cán bộ") + " " + safe(officerFullName, "") + " – Chức vụ: Cán bộ " + unitName + ".", false);
             addBodyParagraph(doc, "2. Ông/Bà có liên quan: " + safe(req.citizenName(), "............................................"), false);
+            if (req.dateOfBirth() != null && !req.dateOfBirth().isBlank()) {
+                addBodyParagraph(doc, "   - Ngày sinh: " + req.dateOfBirth() + (req.gender() != null && !req.gender().isBlank() ? "   |   Giới tính: " + req.gender() : ""), false);
+            }
             addBodyParagraph(doc, "   - Số CCCD/Định danh cá nhân: " + safe(req.citizenCccd(), "...................................."), false);
+            if (req.permanentAddress() != null && !req.permanentAddress().isBlank()) {
+                addBodyParagraph(doc, "   - Nơi thường trú: " + req.permanentAddress(), false);
+            }
             addBodyParagraph(doc, "   - Số điện thoại liên hệ: " + safe(req.citizenPhone(), "...................................."), false);
 
             addBodyParagraph(doc, "Tiến hành lập biên bản với nội dung sự việc như sau:", true);
+            if (req.reason() != null && !req.reason().isBlank()) {
+                addBodyParagraph(doc, "Lý do lập biên bản / Hành vi vi phạm:", true);
+                addBodyParagraph(doc, req.reason(), false);
+            }
+            addBodyParagraph(doc, "Diễn biến, tóm tắt vụ việc:", true);
             addBodyParagraph(doc, safe(req.summary(), ""), false);
 
             if (req.legalBasis() != null && !req.legalBasis().isBlank()) {
@@ -141,6 +152,10 @@ public class DocxFormService {
             if (req.expectedPenalty() != null && !req.expectedPenalty().isBlank()) {
                 addBodyParagraph(doc, "Biện pháp xử lý / Khung phạt tham khảo:", true);
                 addBodyParagraph(doc, req.expectedPenalty(), false);
+            }
+            if (req.citizenStatement() != null && !req.citizenStatement().isBlank()) {
+                addBodyParagraph(doc, "Ý kiến trình bày của người liên quan / người vi phạm:", true);
+                addBodyParagraph(doc, req.citizenStatement(), false);
             }
 
             addBodyParagraph(doc, "Biên bản được lập xong hồi ...... giờ ...... phút cùng ngày, đã đọc lại cho những người có tên trên cùng nghe, công nhận đúng sự thật và cùng ký tên xác nhận dưới đây.", false);
@@ -255,9 +270,14 @@ public class DocxFormService {
             String citizenName,
             String citizenCccd,
             String citizenPhone,
+            String dateOfBirth,
+            String gender,
+            String permanentAddress,
             String location,
+            String reason,
             String summary,
             String legalBasis,
-            String expectedPenalty
+            String expectedPenalty,
+            String citizenStatement
     ) {}
 }

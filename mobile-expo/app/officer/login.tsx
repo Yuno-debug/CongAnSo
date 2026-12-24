@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Keyboard,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -15,14 +16,22 @@ import { COLORS, SHADOW } from '@/theme';
 
 export default function OfficerLoginScreen() {
   const router = useRouter();
-  const { login } = useAuth();
+  const { login, token, user } = useAuth();
   const [username, setUsername] = useState('chihuy');
   const [password, setPassword] = useState('Demo@123456');
   const [otp, setOtp] = useState('123456');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Chuyen trang chi sau khi AuthContext da cap nhat xong token & user
+  useEffect(() => {
+    if (token && user) {
+      router.replace('/officer/dashboard');
+    }
+  }, [token, user]);
+
   const handleLogin = async () => {
+    Keyboard.dismiss();
     if (!username.trim() || !password.trim() || !otp.trim()) {
       setError('Vui lòng nhập đầy đủ thông tin đăng nhập và mã xác thực.');
       return;
@@ -31,7 +40,6 @@ export default function OfficerLoginScreen() {
     setError(null);
     try {
       await login(username, password, otp);
-      router.replace('/officer/dashboard');
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Đăng nhập thất bại.');
     } finally {
@@ -40,7 +48,7 @@ export default function OfficerLoginScreen() {
   };
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
       <View style={styles.card}>
         <View style={styles.header}>
           <View style={styles.badgeCircle}>

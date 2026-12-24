@@ -12,14 +12,21 @@ public class CitizenReport {
     public enum Priority {
         KHAN_CAP,     // Do - Danh nhau, cuop giat, chay no, vu khi
         CAN_XU_LY,    // Vang - Cu tru, tranh chap, tieng on, lua dao
-        TIN_RAC       // Xam - Spam, quang cao
+        TIN_RAC       // Xam - Spam, quang cao, nghi ngo pha hoai
     }
 
     public enum Status {
         MOI_TIEP_NHAN,
         DANG_XAC_MINH,
         DA_XU_LY,
-        DA_LOC_RAC
+        DA_LOC_RAC,
+        TIN_GIA_PHA_HOAI
+    }
+
+    public enum GeoStatus {
+        TRONG_DIA_BAN,   // GPS nam trong ban kinh xa/phuong
+        NGOAI_DIA_BAN,   // Gui tu tinh/huyen khac (cach xa tam xa)
+        CHUA_CO_GPS      // Nguoi dan khong bat GPS
     }
 
     @Id
@@ -27,10 +34,10 @@ public class CitizenReport {
     private Long id;
 
     @Column(nullable = false, unique = true, length = 32)
-    private String trackingCode; // Vi du: TB-2026-0001
+    private String trackingCode;
 
     @Column(nullable = false, length = 64)
-    private String category; // AN_NINH_TRAT_TU, CU_TRU, LUA_DAO, KHAC
+    private String category;
 
     @Column(nullable = false, length = 180)
     private String title;
@@ -58,7 +65,24 @@ public class CitizenReport {
     private Double longitude;
 
     @Column(length = 255)
-    private String imagePath; // Anh da xoa EXIF
+    private String locationAddress;
+
+    @Enumerated(EnumType.STRING)
+    @Column(length = 24)
+    private GeoStatus geoStatus = GeoStatus.CHUA_CO_GPS;
+
+    private Double distanceKm;
+
+    private Integer trustScore = 70; // 0 - 100
+
+    @Column(length = 255)
+    private String trustReason;
+
+    @Column(length = 64)
+    private String sourceIp;
+
+    @Column(length = 255)
+    private String imagePath;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 24)
@@ -105,6 +129,18 @@ public class CitizenReport {
     public void setLatitude(Double latitude) { this.latitude = latitude; }
     public Double getLongitude() { return longitude; }
     public void setLongitude(Double longitude) { this.longitude = longitude; }
+    public String getLocationAddress() { return locationAddress; }
+    public void setLocationAddress(String locationAddress) { this.locationAddress = locationAddress; }
+    public GeoStatus getGeoStatus() { return geoStatus; }
+    public void setGeoStatus(GeoStatus geoStatus) { this.geoStatus = geoStatus; }
+    public Double getDistanceKm() { return distanceKm; }
+    public void setDistanceKm(Double distanceKm) { this.distanceKm = distanceKm; }
+    public int getTrustScore() { return trustScore == null ? 70 : trustScore; }
+    public void setTrustScore(int trustScore) { this.trustScore = trustScore; }
+    public String getTrustReason() { return trustReason; }
+    public void setTrustReason(String trustReason) { this.trustReason = trustReason; }
+    public String getSourceIp() { return sourceIp; }
+    public void setSourceIp(String sourceIp) { this.sourceIp = sourceIp; }
     public String getImagePath() { return imagePath; }
     public void setImagePath(String imagePath) { this.imagePath = imagePath; }
     public Priority getPriority() { return priority; }

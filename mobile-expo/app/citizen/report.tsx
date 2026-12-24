@@ -10,11 +10,11 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import * as Location from 'expo-location';
 import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
 import { api, AreaItem } from '@/lib/api';
-import { formatPriority } from '@/lib/labels';
+import { detectSmartLocation } from '@/lib/geo';
+import { formatGeoStatus, formatPriority } from '@/lib/labels';
 import { COLORS, SHADOW } from '@/theme';
 
 const CATEGORIES = [
@@ -41,6 +41,9 @@ export default function CitizenReportScreen() {
   const [reporterName, setReporterName] = useState('');
   const [reporterPhone, setReporterPhone] = useState('');
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [locationAddress, setLocationAddress] = useState('');
+  const [geoPreview, setGeoPreview] = useState<{ status: string; km: number | null } | null>(null);
+  const [gpsLoading, setGpsLoading] = useState(false);
   const [photo, setPhoto] = useState<PickedPhoto | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -62,18 +65,25 @@ export default function CitizenReportScreen() {
       .catch(() => {});
   }, []);
 
-  const handleGetGps = async () => {
+  const handleSmartGps = async () => {
     setError(null);
+    setGpsLoading(true);
     try {
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status !== 'granted') {
-        setError('Chưa có quyền truy cập vị trí. Hệ thống sẽ dùng vị trí khu vực bạn chọn.');
-        return;
+      const smart = await detectSmartLocation();
+      setCoords({ lat: smart.lat, lng: smart.lng });
+      setLocationAddress(smart.address);
+      setGeoPreview({ status: smart.geoStatus, km: smart.communeDistanceKm });
+      if (smart.nearestArea) {
+        setAreaId(smart.nearestArea.id);
       }
-      const pos = await Location.getCurrentPositionAsync({});
-      setCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
-    } catch {
-      setError('Không lấy được vị trí GPS trên thiết bị này.');
+    } catch (e: unknown) {
+      setError(
+        e instanceof Error
+          ? e.message
+          : 'Không lấy được vị trí GPS. Bạn vẫn có thể chọn khu vực thủ công.'
+      );
+    } finally {
+      setGpsLoading(false);
     }
   };
 
@@ -113,6 +123,7 @@ export default function CitizenReportScreen() {
               reporterPhone: anonymous ? '' : reporterPhone.trim(),
               latitude: coords?.lat,
               longitude: coords?.lng,
+              locationAddress: locationAddress.trim(),
             },
             photo
           )
@@ -126,6 +137,7 @@ export default function CitizenReportScreen() {
             reporterPhone: anonymous ? null : reporterPhone.trim(),
             latitude: coords?.lat ?? null,
             longitude: coords?.lng ?? null,
+            locationAddress: locationAddress.trim() || null,
           });
       setSubmitted(res);
     } catch (e: unknown) {
@@ -192,8 +204,14 @@ export default function CitizenReportScreen() {
     );
   }
 
+  const geoInfo = geoPreview ? formatGeoStatus(geoPreview.status, geoPreview.km) : null;
+
   return (
-    <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
+    <ScrollView
+      contentContainerStyle={styles.container}
+      showsVerticalScrollIndicator={false}
+      keyboardShouldPersistTaps="handled"
+    >
       <Text style={styles.label}>Loại sự việc</Text>
       <View style={styles.chipsWrap}>
         {CATEGORIES.map((c) => (
@@ -224,37 +242,23 @@ export default function CitizenReportScreen() {
         ))}
       </View>
 
-      <Text style={styles.label}>Tiêu đề sự việc</Text>
-      <TextInput
-        style={styles.input}
-        value={title}
-        onChangeText={setTitle}
-        placeholder="Mô tả ngắn gọn tình huống đang xảy ra"
-        placeholderTextColor={COLORS.textLight}
-      />
-
-      <Text style={styles.label}>Nội dung chi tiết</Text>
-      <TextInput
-        style={[styles.input, { minHeight: 105, textAlignVertical: 'top' }]}
-        value={description}
-        onChangeText={setDescription}
-        placeholder="Thời gian, địa điểm cụ thể, đặc điểm nhận dạng..."
-        placeholderTextColor={COLORS.textLight}
-        multiline
-      />
-
       <View style={styles.toolRow}>
         <Pressable
           style={[styles.toolBtn, coords && styles.toolBtnActive]}
-          onPress={handleGetGps}
+          onPress={handleSmartGps}
+          disabled={gpsLoading}
         >
-          <Ionicons
-            name="location-outline"
-            size={18}
-            color={coords ? COLORS.success : COLORS.primary}
-          />
+          {gpsLoading ? (
+            <ActivityIndicator size="small" color={COLORS.primary} />
+          ) : (
+            <Ionicons
+              name="locate-outline"
+              size={18}
+              color={coords ? COLORS.success : COLORS.primary}
+            />
+          )}
           <Text style={[styles.toolBtnText, coords && { color: COLORS.success }]}>
-            {coords ? 'Đã gắn tọa độ' : 'Gắn vị trí hiện tại'}
+            {coords ? 'Đã định vị GPS' : 'Tự động định vị'}
           </Text>
         </Pressable>
 
@@ -273,6 +277,41 @@ export default function CitizenReportScreen() {
         </Pressable>
       </View>
 
+      {locationAddress || geoInfo ? (
+        <View style={styles.geoCard}>
+          <View style={styles.geoHeader}>
+            <Ionicons name="location" size={16} color={COLORS.primary} />
+            <Text style={styles.geoAddress} numberOfLines={2}>
+              {locationAddress || 'Đã gắn tọa độ GPS'}
+            </Text>
+          </View>
+          {geoInfo ? (
+            <View style={[styles.badge, { backgroundColor: geoInfo.bg, alignSelf: 'flex-start' }]}>
+              <Text style={[styles.badgeText, { color: geoInfo.color }]}>{geoInfo.label}</Text>
+            </View>
+          ) : null}
+        </View>
+      ) : null}
+
+      <Text style={styles.label}>Tiêu đề sự việc</Text>
+      <TextInput
+        style={styles.input}
+        value={title}
+        onChangeText={setTitle}
+        placeholder="Mô tả ngắn gọn tình huống đang xảy ra"
+        placeholderTextColor={COLORS.textLight}
+      />
+
+      <Text style={styles.label}>Nội dung chi tiết</Text>
+      <TextInput
+        style={[styles.input, { minHeight: 105, textAlignVertical: 'top' }]}
+        value={description}
+        onChangeText={setDescription}
+        placeholder="Thời gian, địa chỉ cụ thể, đặc điểm nhận dạng..."
+        placeholderTextColor={COLORS.textLight}
+        multiline
+      />
+
       {photo ? (
         <View style={styles.photoPreviewRow}>
           <Image source={{ uri: photo.uri }} style={styles.thumb} />
@@ -280,7 +319,7 @@ export default function CitizenReportScreen() {
             <Text style={styles.photoName} numberOfLines={1}>
               {photo.name}
             </Text>
-            <Text style={styles.photoSub}>Sẽ tự động xóa thông tin thiết bị khi tải lên</Text>
+            <Text style={styles.photoSub}>Tự động làm sạch siêu dữ liệu thiết bị khi tải lên</Text>
           </View>
           <Pressable onPress={() => setPhoto(null)} hitSlop={8}>
             <Ionicons name="close-circle" size={22} color={COLORS.textLight} />
@@ -364,7 +403,7 @@ const styles = StyleSheet.create({
     color: COLORS.text,
     marginBottom: 12,
   },
-  toolRow: { flexDirection: 'row', gap: 10, marginBottom: 14 },
+  toolRow: { flexDirection: 'row', gap: 10, marginBottom: 12 },
   toolBtn: {
     flex: 1,
     flexDirection: 'row',
@@ -377,6 +416,17 @@ const styles = StyleSheet.create({
   },
   toolBtnActive: { backgroundColor: COLORS.successSoft },
   toolBtnText: { fontSize: 13, fontWeight: '700', color: COLORS.primary },
+  geoCard: {
+    backgroundColor: COLORS.card,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 12,
+    padding: 11,
+    marginBottom: 14,
+    gap: 7,
+  },
+  geoHeader: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  geoAddress: { flex: 1, fontSize: 13, color: COLORS.text, fontWeight: '600' },
   photoPreviewRow: {
     flexDirection: 'row',
     alignItems: 'center',
