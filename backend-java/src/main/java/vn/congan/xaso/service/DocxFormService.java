@@ -29,8 +29,8 @@ public class DocxFormService {
             PiiMaskingService piiMaskingService,
             LlmClient llmClient,
             ObjectMapper objectMapper,
-            @Value("${app.unit.name:CÔNG AN XÃ TÂN PHÚ}") String unitName,
-            @Value("${app.unit.province-name:CÔNG AN THÀNH PHỐ}") String provinceName) {
+            @Value("${app.unit.name:ĐỒN CA KCN BẮC ĐỒNG PHÚ}") String unitName,
+            @Value("${app.unit.province-name:CÔNG AN TỈNH ĐỒNG NAI}") String provinceName) {
         this.piiMaskingService = piiMaskingService;
         this.llmClient = llmClient;
         this.objectMapper = objectMapper;
@@ -61,9 +61,13 @@ public class DocxFormService {
 
         // Neu bat LLM Cloud/Ollama -> dung AI trich xuat chuan hon tren ban DA AN DANH
         String systemPrompt = """
-                Bạn là trợ lý soạn thảo biên bản Công an cấp xã. Dữ liệu đầu vào đã được ẩn danh bằng token như [HOTEN_1], [CCCD_1], [SDT_1].
-                Hãy GIỮ NGUYÊN các token đó và trả về duy nhất JSON hợp lệ (không markdown):
-                {"formTitle":"...","citizenName":"...","citizenCccd":"...","citizenPhone":"...","location":"...","summary":"tóm tắt hành vi trang trọng","legalBasis":"Điều, Khoản, Nghị định áp dụng","expectedPenalty":"khung phạt dự kiến"}
+                Bạn là trợ lý soạn thảo biên bản của Đồn Công an KCN Bắc Đồng Phú. Dữ liệu đầu vào có thể chứa token ẩn danh như [HOTEN_1], [CCCD_1], [SDT_1].
+                QUY TẮC BẮT BUỘC:
+                - Nếu đầu vào KHÔNG có thông tin họ tên/CCCD/SĐT thì trả về chuỗi rỗng "" (tuyệt đối KHÔNG tự bịa ra [CCCD_1] hay [HOTEN_1]).
+                - Chỉ giữ nguyên token nào THỰC SỰ xuất hiện trong đầu vào.
+                - Không dùng ký tự markdown (** hoặc *).
+                Trả về duy nhất JSON hợp lệ:
+                {"formTitle":"...","citizenName":"","citizenCccd":"","citizenPhone":"","location":"...","summary":"tóm tắt hành vi trang trọng","legalBasis":"Điều, Khoản, Nghị định áp dụng","expectedPenalty":"khung phạt dự kiến"}
                 """;
         var llmResp = llmClient.complete(systemPrompt, "Loại biểu mẫu: " + defaultTitle + "\nNội dung: " + masked.maskedText());
         if (llmResp.isPresent()) {
@@ -82,20 +86,29 @@ public class DocxFormService {
             }
         }
 
-        // Lap lai du lieu that ngay trong RAM cua Backend (khong bao gio gui ra AI)
+        // Lap lai du lieu that ngay trong RAM va xoa sach cac token gia neu LLM tu chen
         Map<String, String> map = masked.tokenToOriginal();
         return new ExtractedFormDraft(
                 defaultTitle,
-                piiMaskingService.unmask(personToken, map),
-                piiMaskingService.unmask(cccdToken, map),
-                piiMaskingService.unmask(phoneToken, map),
-                piiMaskingService.unmask(location, map),
-                piiMaskingService.unmask(violationSummary, map),
+                cleanUnresolvedToken(piiMaskingService.unmask(personToken, map)),
+                cleanUnresolvedToken(piiMaskingService.unmask(cccdToken, map)),
+                cleanUnresolvedToken(piiMaskingService.unmask(phoneToken, map)),
+                cleanUnresolvedToken(piiMaskingService.unmask(location, map)),
+                cleanUnresolvedToken(piiMaskingService.unmask(violationSummary, map)),
                 legalBasis,
                 penalty,
                 masked.maskedText(),
                 masked.buildProofSummary()
         );
+    }
+
+    private String cleanUnresolvedToken(String val) {
+        if (val == null) return "";
+        String cleaned = val.replaceAll("\\[(?:HOTEN|CCCD|SDT)_\\d+\\]", "").trim();
+        if (cleaned.equalsIgnoreCase("null") || cleaned.equalsIgnoreCase("không rõ") || cleaned.equalsIgnoreCase("chưa có")) {
+            return "";
+        }
+        return cleaned;
     }
 
     public byte[] generateDocx(FormRenderRequest req, String officerFullName, String officerRank) throws IOException {
@@ -126,7 +139,7 @@ public class DocxFormService {
             addBodyParagraph(doc, "Hôm nay, vào hồi " + nowStr + ".", false);
             addBodyParagraph(doc, "Tại địa điểm: " + safe(req.location(), "Trụ sở " + unitName) + ".", false);
             addBodyParagraph(doc, "Chúng tôi gồm:", true);
-            addBodyParagraph(doc, "1. Người lập biên bản: " + safe(officerRank, "Cán bộ") + " " + safe(officerFullName, "") + " – Chức vụ: Cán bộ " + unitName + ".", false);
+            addBodyParagraph(doc, "1. Người lập biên bản: ............................................ – Chức vụ: " + safe(officerFullName, "Cán bộ") + " " + unitName + ".", false);
             addBodyParagraph(doc, "2. Ông/Bà có liên quan: " + safe(req.citizenName(), "............................................"), false);
             if (req.dateOfBirth() != null && !req.dateOfBirth().isBlank()) {
                 addBodyParagraph(doc, "   - Ngày sinh: " + req.dateOfBirth() + (req.gender() != null && !req.gender().isBlank() ? "   |   Giới tính: " + req.gender() : ""), false);
@@ -166,7 +179,7 @@ public class DocxFormService {
             signTable.removeBorders();
             signTable.setWidth("100%");
             setCellText(signTable.getRow(0).getCell(0), "NGƯỜI LIÊN QUAN / VI PHẠM\n(Ký, ghi rõ họ tên)\n\n\n\n" + safe(req.citizenName(), ""), true, ParagraphAlignment.CENTER, 11);
-            setCellText(signTable.getRow(0).getCell(1), "NGƯỜI LẬP BIÊN BẢN\n(Ký, ghi rõ họ tên)\n\n\n\n" + safe(officerFullName, ""), true, ParagraphAlignment.CENTER, 11);
+            setCellText(signTable.getRow(0).getCell(1), "NGƯỜI LẬP BIÊN BẢN\n(Ký, ghi rõ họ tên)\n\n\n\n", true, ParagraphAlignment.CENTER, 11);
 
             doc.write(out);
             return out.toByteArray();
@@ -207,6 +220,12 @@ public class DocxFormService {
 
     private String detectLegalBasis(String raw, String formType) {
         String norm = LegalRagService.normalize(raw);
+        if (norm.contains("lao dong nuoc ngoai") || norm.contains("giay phep lao dong") || norm.contains("393")) {
+            return "Mục 3 Chương XI (Điều 151 - 157) Bộ luật Lao động 2019 và Nghị định 393/2026/NĐ-CP quy định chi tiết về người lao động nước ngoài làm việc tại Việt Nam.";
+        }
+        if (norm.contains("nuoc ngoai") || norm.contains("ho chieu") || norm.contains("87/2026") || norm.contains("chuyen gia")) {
+            return "Điều 33 Luật Nhập cảnh, xuất cảnh, quá cảnh, cư trú của người nước ngoài tại Việt Nam (sửa đổi 2019, 2023), Thông tư 87/2026/TT-BCA và Điều 18 Nghị định 144/2021/NĐ-CP.";
+        }
         if ("TO_GIAC".equalsIgnoreCase(formType) || norm.contains("to giac") || norm.contains("lua dao") || norm.contains("trom")) {
             return "Điều 145, Điều 146 Bộ luật Tố tụng hình sự 2015 và Thông tư liên tịch 01/2017/TTLT-BCA-BQP-BTC-BNN&PTNT-VKSNDTC.";
         }
@@ -221,6 +240,12 @@ public class DocxFormService {
 
     private String detectPenalty(String raw, String formType) {
         String norm = LegalRagService.normalize(raw);
+        if (norm.contains("lao dong nuoc ngoai") || norm.contains("giay phep lao dong") || norm.contains("393")) {
+            return "Lập biên bản kiểm tra việc chấp hành Nghị định 393/2026/NĐ-CP, yêu cầu doanh nghiệp xuất trình Giấy phép lao động / xác nhận miễn GPLĐ và phối hợp Sở Nội vụ xử lý theo thẩm quyền.";
+        }
+        if (norm.contains("nuoc ngoai") || norm.contains("ho chieu") || norm.contains("87/2026")) {
+            return "Phạt tiền từ 3.000.000 đồng đến 5.000.000 đồng đối với cá nhân (gấp 2 lần đối với tổ chức) theo Điều 18 Nghị định 144/2021/NĐ-CP; yêu cầu khai báo tạm trú ngay theo Thông tư 87/2026/TT-BCA.";
+        }
         if ("TO_GIAC".equalsIgnoreCase(formType)) {
             return "Tiếp nhận, phân loại sơ bộ và chuyển Cơ quan Cảnh sát điều tra có thẩm quyền trong thời hạn luật định (không quá 24 giờ đối với trường hợp khẩn cấp/bắt quả tang).";
         }
@@ -230,7 +255,7 @@ public class DocxFormService {
         if (norm.contains("gay roi") || norm.contains("danh nhau")) {
             return "Phạt tiền từ 1.000.000 đồng đến 2.000.000 đồng (hoặc cao hơn tùy mức độ); lập hồ sơ xác minh ban đầu.";
         }
-        return "Áp dụng theo khung phạt tại Nghị định 144/2021/NĐ-CP thuộc thẩm quyền Trưởng Công an xã.";
+        return "Áp dụng theo khung phạt tại Nghị định 144/2021/NĐ-CP thuộc thẩm quyền Trưởng Đồn Công an KCN.";
     }
 
     private String extractLocation(String text) {
@@ -245,7 +270,7 @@ public class DocxFormService {
             if (dot > 0) end = Math.min(end, dot);
             return sub.substring(0, Math.min(end, 100)).trim();
         }
-        return "Địa bàn xã Tân Phú";
+        return "KCN Bắc Đồng Phú, Phường Đồng Phú, Tỉnh Đồng Nai";
     }
 
     private String safe(String v, String fallback) {

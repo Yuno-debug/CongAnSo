@@ -1,9 +1,10 @@
 {
   "expo": {
-    "name": "Công an xã số",
+    "name": "Đồn CA KCN Bắc Đồng Phú",
     "slug": "cong-an-xa-so",
     "version": "1.0.0",
     "orientation": "portrait",
+    "icon": "./assets/icon.png",
     "scheme": "conganxaso",
     "userInterfaceStyle": "light",
     "newArchEnabled": false,
@@ -14,7 +15,8 @@
     "android": {
       "package": "vn.congan.xaso",
       "adaptiveIcon": {
-        "backgroundColor": "#102A43"
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#0F2942"
       },
       "permissions": [
         "ACCESS_COARSE_LOCATION",
@@ -25,9 +27,10 @@
     "web": {
       "bundler": "metro",
       "output": "single",
-      "name": "Công an xã số",
-      "shortName": "CA Xã Số",
-      "themeColor": "#102A43",
+      "favicon": "./assets/favicon.png",
+      "name": "Đồn CA KCN Bắc Đồng Phú",
+      "shortName": "CA KCN BĐP",
+      "themeColor": "#0F2942",
       "backgroundColor": "#F4F6F9"
     },
     "plugins": [

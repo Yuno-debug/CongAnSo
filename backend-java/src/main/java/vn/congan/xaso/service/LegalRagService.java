@@ -80,13 +80,14 @@ public class LegalRagService {
                 .collect(Collectors.joining("\n\n---\n\n"));
 
         String systemPrompt = isOfficerMode
-                ? "Bạn là Trợ lý ảo nghiệp vụ Công an cấp xã. Chỉ trả lời dựa trên NGỮ CẢNH PHÁP LUẬT bên dưới, trình bày ngắn gọn theo từng bước (Bước 1, 2, 3), trích dẫn chính xác Điều/Khoản. Tuyệt đối không bịa đặt điều luật ngoài ngữ cảnh."
-                : "Bạn là Trợ lý ảo hỗ trợ Nhân dân của Công an cấp xã. Chỉ trả lời dựa trên NGỮ CẢNH bên dưới bằng ngôn ngữ dễ hiểu, thân thiện, ngắn gọn để bà con xem trên điện thoại. Tuyệt đối không bịa đặt quy định.";
+                ? "Bạn là Trợ lý ảo nghiệp vụ Đồn Công an KCN Bắc Đồng Phú. Chỉ trả lời dựa trên NGỮ CẢNH PHÁP LUẬT bên dưới, trình bày ngắn gọn theo từng bước (Bước 1, 2, 3), trích dẫn chính xác Điều/Khoản. Tuyệt đối KHÔNG dùng ký tự markdown (** , * , # , `), KHÔNG viết IN HOA toàn bộ từ để nhấn mạnh, chỉ dùng gạch đầu dòng '- ' bằng văn bản thuần."
+                : "Bạn là Trợ lý ảo hỗ trợ Nhân dân và doanh nghiệp của Đồn Công an KCN Bắc Đồng Phú. Chỉ trả lời dựa trên NGỮ CẢNH bên dưới bằng tiếng Việt rõ ràng, lịch sự, dễ hiểu trên điện thoại. Tuyệt đối KHÔNG dùng ký tự markdown (** , * , # , `), KHÔNG viết IN HOA toàn bộ từ (như NGAY), chỉ trình bày văn bản thuần với dấu gạch đầu dòng '- '. Tuyệt đối không bịa đặt quy định.";
 
         String userPrompt = "NGỮ CẢNH PHÁP LUẬT:\n" + contextText + "\n\nCÂU HỎI: " + safeQuestion;
 
-        String answer = llmClient.complete(systemPrompt, userPrompt)
+        String rawAnswer = llmClient.complete(systemPrompt, userPrompt)
                 .orElseGet(() -> buildGroundedLocalAnswer(primary, topChunks, isOfficerMode));
+        String answer = cleanAiMarkdown(rawAnswer);
 
         return new RagAnswer(
                 answer,
@@ -100,6 +101,19 @@ public class LegalRagService {
                         ? "Gợi ý tham khảo từ Trợ lý AI – Cán bộ cần kiểm tra lại căn cứ pháp lý trước khi ký ban hành."
                         : "Thông tin mang tính hướng dẫn thủ tục hành chính cấp xã. Mang theo CCCD gắn chip/VNeID khi đến trụ sở."
         );
+    }
+
+    private String cleanAiMarkdown(String text) {
+        if (text == null) return "";
+        return text
+                .replaceAll("\\*\\*(.*?)\\*\\*", "$1")
+                .replaceAll("__(.*?)__", "$1")
+                .replaceAll("(?m)^\\s*#{1,6}\\s*", "")
+                .replaceAll("(?m)^\\s*\\*\\s+", "- ")
+                .replace("`", "")
+                .replace("**", "")
+                .replaceAll("\\n{3,}", "\n\n")
+                .trim();
     }
 
     private String buildGroundedLocalAnswer(LegalChunk primary, List<LegalChunk> topChunks, boolean isOfficerMode) {

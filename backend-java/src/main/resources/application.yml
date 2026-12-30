@@ -23,8 +23,14 @@ spring:
 
 app:
   unit:
-    name: ${APP_UNIT_NAME:CÔNG AN XÃ TÂN PHÚ}
-    province-name: ${APP_PROVINCE_NAME:CÔNG AN THÀNH PHỐ}
+    name: ${APP_UNIT_NAME:ĐỒN CA KCN BẮC ĐỒNG PHÚ}
+    province-name: ${APP_PROVINCE_NAME:CÔNG AN TỈNH ĐỒNG NAI}
+    address: ${APP_UNIT_ADDRESS:Đường N4, KCN Bắc Đồng Phú, Khu phố Tân An, Phường Đồng Phú, Tỉnh Đồng Nai}
+    hotline: ${APP_UNIT_HOTLINE:02713.871.113}
+    center-lat: ${APP_UNIT_CENTER_LAT:11.47351}
+    center-lng: ${APP_UNIT_CENTER_LNG:106.88268}
+    radius-km: ${APP_UNIT_RADIUS_KM:15.0}
+    enterprise-xls-path: ${APP_ENTERPRISE_XLS:../docs/Danh sách công ty trong KCN Bắc Đồng Phú.xls}
   security:
     jwt-secret: ${APP_JWT_SECRET:CongAnXaSo-JWT-Signing-Secret-Key-Must-Be-At-Least-64-Chars-Long-2026!!}
     jwt-expiration-ms: 28800000 # 8 gio (ca truc)

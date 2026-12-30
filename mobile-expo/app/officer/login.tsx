@@ -17,13 +17,13 @@ import { COLORS, SHADOW } from '@/theme';
 export default function OfficerLoginScreen() {
   const router = useRouter();
   const { login, token, user } = useAuth();
-  const [username, setUsername] = useState('chihuy');
-  const [password, setPassword] = useState('Demo@123456');
-  const [otp, setOtp] = useState('123456');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [otp, setOtp] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Chuyen trang chi sau khi AuthContext da cap nhat xong token & user
   useEffect(() => {
     if (token && user) {
       router.replace('/officer/dashboard');
@@ -33,13 +33,13 @@ export default function OfficerLoginScreen() {
   const handleLogin = async () => {
     Keyboard.dismiss();
     if (!username.trim() || !password.trim() || !otp.trim()) {
-      setError('Vui lòng nhập đầy đủ thông tin đăng nhập và mã xác thực.');
+      setError('Vui lòng nhập đầy đủ tên đăng nhập, mật khẩu và mã OTP 6 số.');
       return;
     }
     setLoading(true);
     setError(null);
     try {
-      await login(username, password, otp);
+      await login(username.trim(), password, otp.trim());
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Đăng nhập thất bại.');
     } finally {
@@ -54,42 +54,67 @@ export default function OfficerLoginScreen() {
           <View style={styles.badgeCircle}>
             <Ionicons name="shield-checkmark" size={30} color="#FDE047" />
           </View>
-          <Text style={styles.title}>Cổng cán bộ Công an xã</Text>
-          <Text style={styles.sub}>Xác thực hai lớp và phân quyền theo địa bàn quản lý</Text>
+          <Text style={styles.orgText}>CÔNG AN TỈNH ĐỒNG NAI</Text>
+          <Text style={styles.title}>Đồn CA KCN Bắc Đồng Phú</Text>
+          <Text style={styles.sub}>Đăng nhập cán bộ bằng tài khoản ngành và mã xác thực hai lớp</Text>
         </View>
 
         <Text style={styles.label}>Tên đăng nhập</Text>
         <TextInput
           style={styles.input}
           value={username}
-          onChangeText={setUsername}
+          onChangeText={(v) => {
+            setUsername(v);
+            setError(null);
+          }}
           autoCapitalize="none"
-          placeholder="Nhập tên tài khoản"
+          autoCorrect={false}
+          placeholder="Nhập tài khoản cán bộ"
           placeholderTextColor={COLORS.textLight}
         />
 
         <Text style={styles.label}>Mật khẩu</Text>
-        <TextInput
-          style={styles.input}
-          value={password}
-          onChangeText={setPassword}
-          secureTextEntry
-          placeholder="Nhập mật khẩu"
-          placeholderTextColor={COLORS.textLight}
-        />
+        <View style={styles.passwordWrap}>
+          <TextInput
+            style={styles.passwordInput}
+            value={password}
+            onChangeText={(v) => {
+              setPassword(v);
+              setError(null);
+            }}
+            secureTextEntry={!showPassword}
+            placeholder="Nhập mật khẩu"
+            placeholderTextColor={COLORS.textLight}
+          />
+          <Pressable onPress={() => setShowPassword((v) => !v)} style={styles.eyeBtn} hitSlop={8}>
+            <Ionicons
+              name={showPassword ? 'eye-off-outline' : 'eye-outline'}
+              size={20}
+              color={COLORS.textMuted}
+            />
+          </Pressable>
+        </View>
 
-        <Text style={styles.label}>Mã xác thực OTP</Text>
+        <Text style={styles.label}>Mã xác thực 2FA OTP</Text>
         <TextInput
           style={styles.input}
           value={otp}
-          onChangeText={setOtp}
+          onChangeText={(v) => {
+            setOtp(v);
+            setError(null);
+          }}
           keyboardType="number-pad"
           maxLength={6}
-          placeholder="Nhập 6 chữ số OTP"
+          placeholder="Nhập mã xác thực 6 chữ số"
           placeholderTextColor={COLORS.textLight}
         />
 
-        {error ? <Text style={styles.errorText}>{error}</Text> : null}
+        {error ? (
+          <View style={styles.errorBox}>
+            <Ionicons name="alert-circle" size={16} color={COLORS.accent} />
+            <Text style={styles.errorText}>{error}</Text>
+          </View>
+        ) : null}
 
         <Pressable
           style={({ pressed }) => [
@@ -103,37 +128,15 @@ export default function OfficerLoginScreen() {
           {loading ? (
             <ActivityIndicator color={COLORS.white} />
           ) : (
-            <Text style={styles.loginBtnText}>Đăng nhập</Text>
+            <Text style={styles.loginBtnText}>Đăng nhập hệ thống</Text>
           )}
         </Pressable>
 
-        <View style={styles.divider} />
-        <Text style={styles.quickTitle}>Chọn nhanh vai trò trải nghiệm</Text>
-        <View style={styles.quickRow}>
-          <Pressable
-            style={[styles.quickBtn, username === 'chihuy' && styles.quickBtnActive]}
-            onPress={() => {
-              setUsername('chihuy');
-              setPassword('Demo@123456');
-              setOtp('123456');
-            }}
-          >
-            <Text style={[styles.quickText, username === 'chihuy' && styles.quickTextActive]}>
-              Chỉ huy xã
-            </Text>
-          </Pressable>
-          <Pressable
-            style={[styles.quickBtn, username === 'cskv1' && styles.quickBtnActive]}
-            onPress={() => {
-              setUsername('cskv1');
-              setPassword('Demo@123456');
-              setOtp('123456');
-            }}
-          >
-            <Text style={[styles.quickText, username === 'cskv1' && styles.quickTextActive]}>
-              CSKV Khu phố 1
-            </Text>
-          </Pressable>
+        <View style={styles.securityNote}>
+          <Ionicons name="lock-closed-outline" size={15} color={COLORS.textLight} />
+          <Text style={styles.securityText}>
+            Mọi phiên đăng nhập và truy xuất dữ liệu đều được ghi nhận vào nhật ký truy vết bảo mật.
+          </Text>
         </View>
       </View>
     </ScrollView>
@@ -159,20 +162,48 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  title: { fontSize: 19, fontWeight: '800', color: COLORS.primary, marginTop: 12 },
-  sub: { fontSize: 13, color: COLORS.textMuted, marginTop: 4, textAlign: 'center' },
-  label: { fontSize: 13, fontWeight: '700', color: COLORS.text, marginBottom: 6 },
+  orgText: { fontSize: 11, fontWeight: '800', color: COLORS.accent, letterSpacing: 0.8, marginTop: 12 },
+  title: { fontSize: 19, fontWeight: '800', color: COLORS.primary, marginTop: 2 },
+  sub: { fontSize: 12.5, color: COLORS.textMuted, marginTop: 4, textAlign: 'center', lineHeight: 18 },
+  label: { fontSize: 13.5, fontWeight: '700', color: COLORS.text, marginBottom: 6 },
   input: {
     borderWidth: 1,
     borderColor: COLORS.border,
     borderRadius: 11,
-    padding: 12,
-    fontSize: 15,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+    fontSize: 16,
     color: COLORS.text,
     backgroundColor: COLORS.surface,
-    marginBottom: 13,
+    marginBottom: 14,
   },
-  errorText: { color: COLORS.accent, fontWeight: '600', marginBottom: 12, fontSize: 13 },
+  passwordWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 11,
+    backgroundColor: COLORS.surface,
+    marginBottom: 14,
+  },
+  passwordInput: {
+    flex: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+    fontSize: 16,
+    color: COLORS.text,
+  },
+  eyeBtn: { paddingHorizontal: 12 },
+  errorBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    backgroundColor: COLORS.accentSoft,
+    padding: 10,
+    borderRadius: 10,
+    marginBottom: 12,
+  },
+  errorText: { flex: 1, color: COLORS.accent, fontWeight: '600', fontSize: 13 },
   loginBtn: {
     backgroundColor: COLORS.primary,
     paddingVertical: 14,
@@ -181,19 +212,14 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   loginBtnText: { color: COLORS.white, fontSize: 15.5, fontWeight: '700' },
-  divider: { height: 1, backgroundColor: COLORS.border, marginVertical: 18 },
-  quickTitle: { fontSize: 12, fontWeight: '600', color: COLORS.textLight, textAlign: 'center', marginBottom: 10 },
-  quickRow: { flexDirection: 'row', gap: 10 },
-  quickBtn: {
-    flex: 1,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    paddingVertical: 10,
-    borderRadius: 10,
-    alignItems: 'center',
+  securityNote: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 6,
+    marginTop: 18,
+    paddingTop: 14,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
   },
-  quickBtnActive: { backgroundColor: COLORS.primarySoft, borderColor: COLORS.primary },
-  quickText: { fontSize: 13, fontWeight: '700', color: COLORS.textMuted },
-  quickTextActive: { color: COLORS.primary },
+  securityText: { flex: 1, fontSize: 11.5, color: COLORS.textLight, lineHeight: 16 },
 });

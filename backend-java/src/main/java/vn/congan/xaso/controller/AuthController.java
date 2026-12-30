@@ -45,12 +45,11 @@ public class AuthController {
                     .body(Map.of("error", "Tên đăng nhập hoặc mật khẩu không đúng."));
         }
 
-        // Kiem tra ma 2FA OTP (Demo: 123456)
         if (!user.getDemoOtpCode().equals(req.otp().trim())) {
             auditLogService.record(user.getUsername(), user.getRole().name(), "LOGIN_2FA_FAILED", "auth",
                     "Sai mã xác thực 2FA OTP", httpReq);
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                    .body(Map.of("error", "Mã xác thực 2FA (OTP) không chính xác. (Demo OTP: 123456)"));
+                    .body(Map.of("error", "Mã xác thực 2FA (OTP) không chính xác."));
         }
 
         String token = jwtService.generateToken(user);
@@ -64,7 +63,7 @@ public class AuthController {
         profile.put("rankTitle", user.getRankTitle());
         profile.put("role", user.getRole().name());
         profile.put("areaId", user.getAssignedArea() != null ? user.getAssignedArea().getId() : null);
-        profile.put("areaName", user.getAssignedArea() != null ? user.getAssignedArea().getName() : "Toàn địa bàn xã");
+        profile.put("areaName", user.getAssignedArea() != null ? user.getAssignedArea().getName() : "Toàn địa bàn KCN Bắc Đồng Phú");
 
         return ResponseEntity.ok(Map.of("token", token, "user", profile));
     }

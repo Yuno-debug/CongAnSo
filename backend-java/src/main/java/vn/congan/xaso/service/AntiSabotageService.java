@@ -39,8 +39,8 @@ public class AntiSabotageService {
 
     public AntiSabotageService(
             BlockedIpRepository blockedIpRepository,
-            @Value("${app.unit.center-lat:10.7769}") double communeCenterLat,
-            @Value("${app.unit.center-lng:106.7009}") double communeCenterLng,
+            @Value("${app.unit.center-lat:11.47351}") double communeCenterLat,
+            @Value("${app.unit.center-lng:106.88268}") double communeCenterLng,
             @Value("${app.unit.radius-km:15.0}") double communeRadiusKm) {
         this.blockedIpRepository = blockedIpRepository;
         this.communeCenterLat = communeCenterLat;

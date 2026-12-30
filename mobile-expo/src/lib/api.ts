@@ -11,8 +11,12 @@ function detectDefaultBaseUrl(): string {
     return process.env.EXPO_PUBLIC_API_URL;
   }
   if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.hostname) {
-    const host = window.location.hostname;
-    const proto = window.location.protocol === 'https:' ? 'https:' : 'http:';
+    const { hostname: host, protocol: proto, port } = window.location;
+    // Khi chay qua HTTPS (Cloudflare Tunnel / VPS / Render) hoac serve-pwa.mjs (port 3000),
+    // goi cung nguon /api/... de tranh loi Mixed Content & CORS tren iPhone Safari
+    if (proto === 'https:' || port === '3000') {
+      return '';
+    }
     if (host !== 'localhost' && host !== '127.0.0.1') {
       return `${proto}//${host}:8080`;
     }
@@ -139,6 +143,33 @@ export interface BlockedIpItem {
   blockedAt: string;
 }
 
+export interface EnterpriseItem {
+  id: number;
+  zoneCode: string;
+  zoneName: string;
+  name: string;
+  industry: string;
+  nationality: string;
+  fdi: boolean;
+  lotLocation: string;
+  leasedAreaSqm: number | null;
+  status: 'DANG_HOAT_DONG' | 'DANG_XAY_DUNG' | 'CHUA_XAY_DUNG' | 'TAM_NGUNG';
+  hasContact: boolean;
+  contactInfo: string;
+  note: string | null;
+}
+
+export interface EnterpriseListResponse {
+  stats: {
+    total: number;
+    khuA: number;
+    khuB: number;
+    fdi: number;
+    active: number;
+  };
+  items: EnterpriseItem[];
+}
+
 export interface HotspotItem {
   areaId: number;
   code: string;
@@ -176,7 +207,13 @@ export interface AuditLogItem {
 
 export const api = {
   getHealthInfo: () =>
-    request<{ unitName: string; hotline: string; aiModel: string }>('/api/public/health-info'),
+    request<{
+      provinceName: string;
+      unitName: string;
+      unitAddress: string;
+      hotline: string;
+      aiModel: string;
+    }>('/api/public/health-info'),
   getAreas: () => request<AreaItem[]>('/api/public/areas'),
   findNearestArea: (lat: number, lng: number) =>
     request<{
@@ -253,6 +290,19 @@ export const api = {
 
   getOfficerQuickQuestions: (token: string) =>
     request<string[]>('/api/officer/quick-questions', { token }),
+  getEnterprises: (
+    params: { zone?: string; fdiOnly?: boolean; q?: string },
+    token: string
+  ) => {
+    const qs = new URLSearchParams();
+    if (params.zone && params.zone !== 'ALL') qs.set('zone', params.zone);
+    if (params.fdiOnly) qs.set('fdiOnly', 'true');
+    if (params.q && params.q.trim()) qs.set('q', params.q.trim());
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request<EnterpriseListResponse>(`/api/officer/enterprises${suffix}`, { token });
+  },
+  getEnterpriseDetail: (id: number, unmask: boolean, token: string) =>
+    request<EnterpriseItem>(`/api/officer/enterprises/${id}?unmask=${unmask}`, { token }),
   askOfficerAi: (question: string, token: string) =>
     request<RagAnswer>('/api/officer/assistant/ask', {
       method: 'POST',

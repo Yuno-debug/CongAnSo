@@ -6,6 +6,7 @@ import { COLORS, SHADOW } from '@/theme';
 
 export function HotspotMap({ hotspots }: { hotspots: HotspotItem[] }) {
   const [selected, setSelected] = useState<HotspotItem | null>(null);
+  const [satellite, setSatellite] = useState(false);
 
   useEffect(() => {
     if (hotspots.length > 0 && !selected) {
@@ -14,39 +15,58 @@ export function HotspotMap({ hotspots }: { hotspots: HotspotItem[] }) {
     }
   }, [hotspots]);
 
-  const openNavigation = (item: HotspotItem) => {
-    const url =
-      Platform.OS === 'ios'
-        ? `maps:0,0?q=${encodeURIComponent(item.name)}@${item.lat},${item.lng}`
-        : `https://www.openstreetmap.org/?mlat=${item.lat}&mlon=${item.lng}#map=16/${item.lat}/${item.lng}`;
+  const openGoogleMapsDirections = (item: HotspotItem) => {
+    const url = `https://www.google.com/maps/dir/?api=1&destination=${item.lat},${item.lng}&travelmode=driving`;
     Linking.openURL(url).catch(() => {});
   };
 
-  const buildOsmEmbedUrl = (item: HotspotItem) => {
-    const d = 0.008;
-    const bbox = `${item.lng - d},${item.lat - d},${item.lng + d},${item.lat + d}`;
-    return `https://www.openstreetmap.org/export/embed.html?bbox=${bbox}&layer=mapnik&marker=${item.lat},${item.lng}`;
+  const openGoogleMapsPlace = (item: HotspotItem) => {
+    const url = `https://www.google.com/maps/search/?api=1&query=${item.lat},${item.lng}`;
+    Linking.openURL(url).catch(() => {});
+  };
+
+  const buildGoogleMapEmbedUrl = (item: HotspotItem) => {
+    const mapType = satellite ? 'k' : 'm';
+    return `https://maps.google.com/maps?q=${item.lat},${item.lng}&hl=vi&z=16&t=${mapType}&output=embed`;
   };
 
   return (
     <View style={styles.wrap}>
-      <Text style={styles.heading}>Bản đồ số điểm nóng an ninh trật tự</Text>
+      <View style={styles.headerRow}>
+        <Text style={styles.heading}>Bản đồ Google Maps — KCN Bắc Đồng Phú</Text>
+        {Platform.OS === 'web' ? (
+          <Pressable
+            style={[styles.modeBtn, satellite && styles.modeBtnActive]}
+            onPress={() => setSatellite((v) => !v)}
+          >
+            <Ionicons
+              name={satellite ? 'earth' : 'map-outline'}
+              size={14}
+              color={satellite ? COLORS.white : COLORS.primary}
+            />
+            <Text style={[styles.modeBtnText, satellite && { color: COLORS.white }]}>
+              {satellite ? 'Vệ tinh' : 'Đường phố'}
+            </Text>
+          </Pressable>
+        ) : null}
+      </View>
 
-      {/* Nhung ban do truc tiep sieu nhe tren trinh duyet / iPhone PWA (0 KB thu vien them) */}
+      {/* Nhung Google Maps truc tiep (mien phi, khong can API key, co che do Ve tinh KCN) */}
       {Platform.OS === 'web' && selected ? (
         <View style={styles.mapFrameWrap}>
           <iframe
-            title="Bản đồ điểm nóng ANTT"
-            src={buildOsmEmbedUrl(selected)}
-            style={{ width: '100%', height: 220, border: 0 }}
+            title="Google Maps KCN Bắc Đồng Phú"
+            src={buildGoogleMapEmbedUrl(selected)}
+            style={{ width: '100%', height: 250, border: 0 }}
             loading="lazy"
+            referrerPolicy="no-referrer-when-downgrade"
           />
           <View style={styles.mapCaption}>
-            <Ionicons name="pin" size={15} color={COLORS.accent} />
+            <Ionicons name="location" size={16} color={COLORS.accent} />
             <Text style={styles.mapCaptionText} numberOfLines={1}>
-              Đang xem: {selected.name}
+              {selected.name}
             </Text>
-            <Pressable onPress={() => openNavigation(selected)}>
+            <Pressable onPress={() => openGoogleMapsDirections(selected)}>
               <Text style={styles.dirLink}>Chỉ đường</Text>
             </Pressable>
           </View>
@@ -93,13 +113,22 @@ export function HotspotMap({ hotspots }: { hotspots: HotspotItem[] }) {
               </Text>
               <Text style={styles.stat}>Chưa xong: {h.openReports}</Text>
             </View>
-            <Pressable
-              style={({ pressed }) => [styles.mapBtn, pressed && { opacity: 0.8 }]}
-              onPress={() => openNavigation(h)}
-            >
-              <Ionicons name="navigate-outline" size={15} color={COLORS.primary} />
-              <Text style={styles.mapBtnText}>Chỉ đường tuần tra</Text>
-            </Pressable>
+            <View style={styles.btnRow}>
+              <Pressable
+                style={({ pressed }) => [styles.mapBtn, pressed && { opacity: 0.8 }]}
+                onPress={() => openGoogleMapsDirections(h)}
+              >
+                <Ionicons name="navigate" size={15} color={COLORS.white} />
+                <Text style={styles.mapBtnPrimaryText}>Chỉ đường Google Maps</Text>
+              </Pressable>
+              <Pressable
+                style={({ pressed }) => [styles.mapBtnSoft, pressed && { opacity: 0.8 }]}
+                onPress={() => openGoogleMapsPlace(h)}
+              >
+                <Ionicons name="open-outline" size={15} color={COLORS.primary} />
+                <Text style={styles.mapBtnText}>Mở bản đồ</Text>
+              </Pressable>
+            </View>
           </Pressable>
         );
       })}
@@ -109,7 +138,19 @@ export function HotspotMap({ hotspots }: { hotspots: HotspotItem[] }) {
 
 const styles = StyleSheet.create({
   wrap: { gap: 10 },
-  heading: { fontSize: 15.5, fontWeight: '800', color: COLORS.primary, marginBottom: 2 },
+  headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+  heading: { fontSize: 15, fontWeight: '800', color: COLORS.primary, flex: 1 },
+  modeBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: COLORS.primarySoft,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 18,
+  },
+  modeBtnActive: { backgroundColor: COLORS.primary },
+  modeBtnText: { fontSize: 12, fontWeight: '700', color: COLORS.primary },
   mapFrameWrap: {
     backgroundColor: COLORS.card,
     borderRadius: 14,
@@ -145,15 +186,25 @@ const styles = StyleSheet.create({
   badgeText: { fontSize: 12, fontWeight: '700' },
   statsRow: { flexDirection: 'row', gap: 16, marginTop: 8, marginBottom: 10 },
   stat: { fontSize: 13, color: COLORS.textMuted },
+  btnRow: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
   mapBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+    backgroundColor: COLORS.primary,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 9,
+  },
+  mapBtnPrimaryText: { fontSize: 12.5, fontWeight: '700', color: COLORS.white },
+  mapBtnSoft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
     backgroundColor: COLORS.primarySoft,
     paddingVertical: 8,
     paddingHorizontal: 12,
     borderRadius: 9,
-    alignSelf: 'flex-start',
   },
   mapBtnText: { fontSize: 12.5, fontWeight: '700', color: COLORS.primary },
 });

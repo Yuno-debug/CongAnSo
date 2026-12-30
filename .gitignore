@@ -1,6 +1,7 @@
-# Secrets & local env (KHONG BAO GIO push len Git!)
+# Secrets, local env & tai lieu goc co SDT that (KHONG BAO GIO push len Git!)
 .env
 .env.local
+docs/
 
 # Java / Maven
 backend-java/target/

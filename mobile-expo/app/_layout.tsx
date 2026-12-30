@@ -56,12 +56,12 @@ export default function RootLayout() {
               contentStyle: { backgroundColor: COLORS.bg },
             }}
           >
-            <Stack.Screen name="index" options={{ title: 'Công an xã số' }} />
+            <Stack.Screen name="index" options={{ title: 'Đồn CA KCN Bắc Đồng Phú' }} />
             <Stack.Screen name="citizen/assistant" options={{ title: 'Trợ lý thủ tục hành chính' }} />
             <Stack.Screen name="citizen/report" options={{ title: 'Gửi tin báo an ninh' }} />
             <Stack.Screen name="citizen/track" options={{ title: 'Tra cứu tin báo' }} />
             <Stack.Screen name="officer/login" options={{ title: 'Đăng nhập cán bộ' }} />
-            <Stack.Screen name="officer/dashboard" options={{ title: 'Nghiệp vụ Công an xã' }} />
+            <Stack.Screen name="officer/dashboard" options={{ title: 'Nghiệp vụ Đồn CA KCN' }} />
           </Stack>
         </AuthProvider>
       </AppErrorBoundary>

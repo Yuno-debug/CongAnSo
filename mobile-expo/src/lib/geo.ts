@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import * as Location from 'expo-location';
 import { api, AreaItem } from '@/lib/api';
 
@@ -10,23 +11,68 @@ export interface SmartLocationResult {
   communeDistanceKm: number | null;
 }
 
+function getWebPosition(): Promise<{ lat: number; lng: number }> {
+  return new Promise((resolve, reject) => {
+    if (typeof window !== 'undefined' && !window.isSecureContext) {
+      reject(
+        new Error(
+          'Trình duyệt iPhone/điện thoại yêu cầu mở qua đường dẫn HTTPS bảo mật mới cho phép bật GPS tự động. Khi test nội bộ HTTP, bạn có thể bấm chọn khu vực hoặc nhập địa chỉ cụ thể bên dưới.'
+        )
+      );
+      return;
+    }
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      reject(new Error('Trình duyệt hiện tại không hỗ trợ định vị GPS.'));
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+      (err) => {
+        if (err.code === 1) {
+          reject(
+            new Error(
+              'Bạn chưa cấp quyền vị trí cho trình duyệt. Trên iPhone: vào Cài đặt → Quyền riêng tư & Bảo mật → Dịch vụ định vị → Trang web Safari → chọn "Khi dùng ứng dụng".'
+            )
+          );
+          return;
+        }
+        if (err.code === 3) {
+          reject(new Error('Hết thời gian chờ tín hiệu GPS. Vui lòng thử lại ở nơi thoáng sóng hoặc nhập địa chỉ thủ công.'));
+          return;
+        }
+        reject(new Error('Không xác định được vị trí GPS lúc này. Bạn có thể chọn khu vực và nhập địa chỉ thủ công.'));
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 }
+    );
+  });
+}
+
 /**
  * Lay toa do GPS thong minh:
- *  1. Lay vi tri hien tai qua GPS thiet bi
+ *  1. Lay vi tri hien tai qua GPS thiet bi (ho tro rieng Web HTTPS & Native)
  *  2. Tu dong doi sang ten duong/dia chi (OpenStreetMap Nominatim nhe, timeout 3.5s)
- *  3. Goi Backend tim Khu pho/Ap gan nhat va kiem tra trong/ngoai dia ban xa
+ *  3. Goi Backend tim khu vuc gan nhat va kiem tra trong/ngoai dia ban KCN
  */
 export async function detectSmartLocation(): Promise<SmartLocationResult> {
-  const { status } = await Location.requestForegroundPermissionsAsync();
-  if (status !== 'granted') {
-    throw new Error('Chưa cấp quyền vị trí trên thiết bị.');
-  }
+  let lat: number;
+  let lng: number;
 
-  const pos = await Location.getCurrentPositionAsync({
-    accuracy: Location.Accuracy.Balanced,
-  });
-  const lat = pos.coords.latitude;
-  const lng = pos.coords.longitude;
+  if (Platform.OS === 'web') {
+    const webPos = await getWebPosition();
+    lat = webPos.lat;
+    lng = webPos.lng;
+  } else {
+    const { status } = await Location.requestForegroundPermissionsAsync();
+    if (status !== 'granted') {
+      throw new Error('Chưa cấp quyền vị trí trên thiết bị.');
+    }
+
+    const pos = await Location.getCurrentPositionAsync({
+      accuracy: Location.Accuracy.Balanced,
+    });
+    lat = pos.coords.latitude;
+    lng = pos.coords.longitude;
+  }
 
   const [address, nearest] = await Promise.all([
     reverseGeocodeAddress(lat, lng),

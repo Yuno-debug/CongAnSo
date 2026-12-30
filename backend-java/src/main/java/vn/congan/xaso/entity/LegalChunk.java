@@ -14,14 +14,14 @@ public class LegalChunk {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(nullable = false, length = 180)
-    private String documentName; // Vi du: "Nghi dinh 144/2021/ND-CP"
+    @Column(nullable = false, length = 300)
+    private String documentName;
 
-    @Column(nullable = false, length = 120)
-    private String articleRef; // Vi du: "Dieu 9 - Vi pham quy dinh ve dang ky va quan ly cu tru"
+    @Column(nullable = false, length = 300)
+    private String articleRef;
 
     @Column(nullable = false, length = 64)
-    private String topic; // cu_tru, tthc, to_giac, vphc, vneid
+    private String topic;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 16)
@@ -31,12 +31,12 @@ public class LegalChunk {
     private String content;
 
     @Column(columnDefinition = "TEXT")
-    private String checklistItems; // Phan cach bang '|' cho giao dien the Checklist
+    private String checklistItems;
 
-    @Column(length = 120)
+    @Column(length = 200)
     private String feeInfo;
 
-    @Column(length = 120)
+    @Column(length = 200)
     private String processingTime;
 
     @Column(columnDefinition = "TEXT")

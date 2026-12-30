@@ -79,6 +79,19 @@ export function formatFieldLogType(type: string): string {
   }
 }
 
+export function formatEnterpriseStatus(status: string): { label: string; color: string; bg: string } {
+  switch (status) {
+    case 'DANG_XAY_DUNG':
+      return { label: 'Đang xây dựng', color: COLORS.gold, bg: COLORS.goldSoft };
+    case 'CHUA_XAY_DUNG':
+      return { label: 'Chưa xây dựng', color: COLORS.textMuted, bg: '#EEF2F6' };
+    case 'TAM_NGUNG':
+      return { label: 'Tạm ngưng', color: COLORS.accent, bg: COLORS.accentSoft };
+    default:
+      return { label: 'Đang hoạt động', color: COLORS.success, bg: COLORS.successSoft };
+  }
+}
+
 export function formatAuditAction(action: string): { label: string; color: string; bg: string } {
   switch (action) {
     case 'LOGIN_SUCCESS':
@@ -90,6 +103,10 @@ export function formatAuditAction(action: string): { label: string; color: strin
       return { label: 'Chặn xem trái khu vực', color: COLORS.accent, bg: COLORS.accentSoft };
     case 'UNMASK_PII':
       return { label: 'Mở xem thông tin liên hệ', color: COLORS.gold, bg: COLORS.goldSoft };
+    case 'UNMASK_ENTERPRISE_CONTACT':
+      return { label: 'Mở xem SĐT đại diện DN', color: COLORS.gold, bg: COLORS.goldSoft };
+    case 'VIEW_ENTERPRISE':
+      return { label: 'Tra cứu hồ sơ doanh nghiệp', color: COLORS.primary, bg: COLORS.primarySoft };
     case 'VIEW_REPORT_PHOTO':
       return { label: 'Xem ảnh hiện trường', color: COLORS.primary, bg: COLORS.primarySoft };
     case 'FLAG_FALSE_REPORT':

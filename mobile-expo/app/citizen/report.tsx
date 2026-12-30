@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
+  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -44,6 +45,7 @@ export default function CitizenReportScreen() {
   const [locationAddress, setLocationAddress] = useState('');
   const [geoPreview, setGeoPreview] = useState<{ status: string; km: number | null } | null>(null);
   const [gpsLoading, setGpsLoading] = useState(false);
+  const [gpsNotice, setGpsNotice] = useState<string | null>(null);
   const [photo, setPhoto] = useState<PickedPhoto | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -67,6 +69,7 @@ export default function CitizenReportScreen() {
 
   const handleSmartGps = async () => {
     setError(null);
+    setGpsNotice(null);
     setGpsLoading(true);
     try {
       const smart = await detectSmartLocation();
@@ -77,14 +80,23 @@ export default function CitizenReportScreen() {
         setAreaId(smart.nearestArea.id);
       }
     } catch (e: unknown) {
-      setError(
+      setGpsNotice(
         e instanceof Error
           ? e.message
-          : 'Không lấy được vị trí GPS. Bạn vẫn có thể chọn khu vực thủ công.'
+          : 'Không lấy được vị trí GPS. Bạn vẫn có thể chọn khu vực và nhập địa chỉ cụ thể.'
       );
     } finally {
       setGpsLoading(false);
     }
+  };
+
+  const handlePinSelectedArea = () => {
+    const selected = areas.find((a) => a.id === areaId);
+    if (!selected) return;
+    setCoords({ lat: selected.centerLat, lng: selected.centerLng });
+    setLocationAddress(selected.name);
+    setGeoPreview({ status: 'TRONG_DIA_BAN', km: 0 });
+    setGpsNotice(null);
   };
 
   const handlePickPhoto = async () => {
@@ -277,6 +289,16 @@ export default function CitizenReportScreen() {
         </Pressable>
       </View>
 
+      {gpsNotice ? (
+        <View style={styles.gpsWarnBox}>
+          <Text style={styles.gpsWarnText}>{gpsNotice}</Text>
+          <Pressable style={styles.pinAreaBtn} onPress={handlePinSelectedArea}>
+            <Ionicons name="pin-outline" size={15} color={COLORS.primary} />
+            <Text style={styles.pinAreaBtnText}>Ghim tạm theo khu vực đang chọn</Text>
+          </Pressable>
+        </View>
+      ) : null}
+
       {locationAddress || geoInfo ? (
         <View style={styles.geoCard}>
           <View style={styles.geoHeader}>
@@ -285,13 +307,35 @@ export default function CitizenReportScreen() {
               {locationAddress || 'Đã gắn tọa độ GPS'}
             </Text>
           </View>
-          {geoInfo ? (
-            <View style={[styles.badge, { backgroundColor: geoInfo.bg, alignSelf: 'flex-start' }]}>
-              <Text style={[styles.badgeText, { color: geoInfo.color }]}>{geoInfo.label}</Text>
-            </View>
-          ) : null}
+          <View style={styles.geoFooterRow}>
+            {geoInfo ? (
+              <View style={[styles.badge, { backgroundColor: geoInfo.bg }]}>
+                <Text style={[styles.badgeText, { color: geoInfo.color }]}>{geoInfo.label}</Text>
+              </View>
+            ) : null}
+            {coords ? (
+              <Pressable
+                style={styles.mapLinkBtn}
+                onPress={() =>
+                  Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${coords.lat},${coords.lng}`)
+                }
+              >
+                <Ionicons name="map-outline" size={14} color={COLORS.primary} />
+                <Text style={styles.mapLinkText}>Xem Google Maps</Text>
+              </Pressable>
+            ) : null}
+          </View>
         </View>
       ) : null}
+
+      <Text style={styles.label}>Địa chỉ / Điểm mốc cụ thể</Text>
+      <TextInput
+        style={styles.input}
+        value={locationAddress}
+        onChangeText={setLocationAddress}
+        placeholder="VD: Cổng công ty, Lô A3, Đường N4, Khu A..."
+        placeholderTextColor={COLORS.textLight}
+      />
 
       <Text style={styles.label}>Tiêu đề sự việc</Text>
       <TextInput
@@ -371,7 +415,7 @@ export default function CitizenReportScreen() {
         {loading ? (
           <ActivityIndicator color={COLORS.white} />
         ) : (
-          <Text style={styles.submitBtnText}>Gửi tin báo đến Công an xã</Text>
+          <Text style={styles.submitBtnText}>Gửi tin báo đến Đồn CA KCN</Text>
         )}
       </Pressable>
     </ScrollView>
@@ -381,8 +425,9 @@ export default function CitizenReportScreen() {
 const styles = StyleSheet.create({
   container: { padding: 16, paddingBottom: 40, maxWidth: 640, width: '100%', alignSelf: 'center' },
   label: { fontSize: 13.5, fontWeight: '700', color: COLORS.text, marginBottom: 7, marginTop: 4 },
-  chipsWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 14 },
+  chipsWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 14, width: '100%' },
   chip: {
+    maxWidth: '100%',
     backgroundColor: COLORS.card,
     borderWidth: 1,
     borderColor: COLORS.border,
@@ -391,7 +436,7 @@ const styles = StyleSheet.create({
     paddingVertical: 9,
   },
   chipActive: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
-  chipText: { fontSize: 13, fontWeight: '600', color: COLORS.text },
+  chipText: { fontSize: 13, fontWeight: '600', color: COLORS.text, flexShrink: 1, lineHeight: 18 },
   chipTextActive: { color: COLORS.white },
   input: {
     backgroundColor: COLORS.card,
@@ -399,7 +444,7 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
     borderRadius: 12,
     padding: 12,
-    fontSize: 14.5,
+    fontSize: 16,
     color: COLORS.text,
     marginBottom: 12,
   },
@@ -423,10 +468,40 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     padding: 11,
     marginBottom: 14,
-    gap: 7,
+    gap: 8,
   },
   geoHeader: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   geoAddress: { flex: 1, fontSize: 13, color: COLORS.text, fontWeight: '600' },
+  geoFooterRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 },
+  mapLinkBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: COLORS.primarySoft,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+  },
+  mapLinkText: { fontSize: 12, fontWeight: '700', color: COLORS.primary },
+  gpsWarnBox: {
+    backgroundColor: COLORS.goldSoft,
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 14,
+    gap: 8,
+  },
+  gpsWarnText: { fontSize: 12.5, color: '#92400E', lineHeight: 18, fontWeight: '600' },
+  pinAreaBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 5,
+    backgroundColor: COLORS.white,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: 8,
+  },
+  pinAreaBtnText: { fontSize: 12.5, fontWeight: '700', color: COLORS.primary },
   photoPreviewRow: {
     flexDirection: 'row',
     alignItems: 'center',

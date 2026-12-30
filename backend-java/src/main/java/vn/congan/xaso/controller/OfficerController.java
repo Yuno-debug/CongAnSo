@@ -13,10 +13,12 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import vn.congan.xaso.entity.Area;
 import vn.congan.xaso.entity.CitizenReport;
+import vn.congan.xaso.entity.Enterprise;
 import vn.congan.xaso.entity.FieldLog;
 import vn.congan.xaso.entity.OfficerUser;
 import vn.congan.xaso.repository.AreaRepository;
 import vn.congan.xaso.repository.CitizenReportRepository;
+import vn.congan.xaso.repository.EnterpriseRepository;
 import vn.congan.xaso.repository.FieldLogRepository;
 import vn.congan.xaso.repository.OfficerUserRepository;
 import vn.congan.xaso.security.JwtAuthFilter.OfficerPrincipal;
@@ -39,6 +41,7 @@ public class OfficerController {
     private final FieldLogRepository fieldLogRepository;
     private final AreaRepository areaRepository;
     private final OfficerUserRepository officerUserRepository;
+    private final EnterpriseRepository enterpriseRepository;
     private final AuditLogService auditLogService;
     private final AlertBroadcaster alertBroadcaster;
     private final ImageSanitizerService imageSanitizerService;
@@ -49,6 +52,7 @@ public class OfficerController {
                              FieldLogRepository fieldLogRepository,
                              AreaRepository areaRepository,
                              OfficerUserRepository officerUserRepository,
+                             EnterpriseRepository enterpriseRepository,
                              AuditLogService auditLogService,
                              AlertBroadcaster alertBroadcaster,
                              ImageSanitizerService imageSanitizerService) {
@@ -58,6 +62,7 @@ public class OfficerController {
         this.fieldLogRepository = fieldLogRepository;
         this.areaRepository = areaRepository;
         this.officerUserRepository = officerUserRepository;
+        this.enterpriseRepository = enterpriseRepository;
         this.auditLogService = auditLogService;
         this.alertBroadcaster = alertBroadcaster;
         this.imageSanitizerService = imageSanitizerService;
@@ -66,11 +71,69 @@ public class OfficerController {
     @GetMapping("/quick-questions")
     public List<String> officerQuickQuestions() {
         return List.of(
-                "Mức phạt không đăng ký tạm trú theo Nghị định 144/2021?",
-                "Trình tự tiếp nhận, xử lý ban đầu tố giác tin báo tội phạm?",
-                "Quy trình xử lý ban đầu vụ việc gây rối trật tự công cộng?",
-                "Thẩm quyền xử phạt của Trưởng Công an xã theo Điều 9 NĐ 144?"
+                "Khai báo tạm trú cho người nước ngoài theo Thông tư 87/2026/TT-BCA?",
+                "Quy định quản lý người lao động nước ngoài theo Nghị định 393/2026/NĐ-CP?",
+                "Mức phạt không khai báo tạm trú theo Điều 9 và Điều 18 Nghị định 144/2021?",
+                "Trình tự tiếp nhận, xử lý ban đầu tố giác tin báo tội phạm?"
         );
+    }
+
+    /**
+     * Chi Can bo dang nhap 2FA moi duoc tra cuu danh sach 70 doanh nghiep KCN.
+     * Mac dinh che so dien thoai dai dien; muon xem day du phai goi /{id}?unmask=true (ghi Audit Log).
+     */
+    @GetMapping("/enterprises")
+    public Map<String, Object> listEnterprises(
+            @RequestParam(required = false) String zone,
+            @RequestParam(required = false) Boolean fdiOnly,
+            @RequestParam(required = false) String q) {
+        List<Enterprise> all = enterpriseRepository.findAllByOrderByZoneCodeAscNameAsc();
+        String normQ = LegalRagService.normalize(q == null ? "" : q);
+
+        List<Map<String, Object>> filtered = all.stream()
+                .filter(e -> zone == null || zone.isBlank() || "ALL".equalsIgnoreCase(zone) || zone.equalsIgnoreCase(e.getZoneCode()))
+                .filter(e -> fdiOnly == null || !fdiOnly || e.isFdi())
+                .filter(e -> normQ.isBlank()
+                        || LegalRagService.normalize(e.getName()).contains(normQ)
+                        || LegalRagService.normalize(e.getLotLocation()).contains(normQ)
+                        || LegalRagService.normalize(e.getNationality()).contains(normQ)
+                        || LegalRagService.normalize(e.getIndustry()).contains(normQ))
+                .map(e -> toEnterpriseDto(e, false))
+                .toList();
+
+        long khuACount = all.stream().filter(e -> e.getZoneCode().startsWith("KHU_A")).count();
+        long khuBCount = all.stream().filter(e -> "KHU_B".equals(e.getZoneCode())).count();
+        long fdiCount = all.stream().filter(Enterprise::isFdi).count();
+        long activeCount = all.stream().filter(e -> e.getStatus() == Enterprise.OperatingStatus.DANG_HOAT_DONG).count();
+
+        Map<String, Object> res = new LinkedHashMap<>();
+        res.put("stats", Map.of(
+                "total", all.size(),
+                "khuA", khuACount,
+                "khuB", khuBCount,
+                "fdi", fdiCount,
+                "active", activeCount
+        ));
+        res.put("items", filtered);
+        return res;
+    }
+
+    @GetMapping("/enterprises/{id}")
+    public ResponseEntity<?> getEnterpriseDetail(
+            @PathVariable Long id,
+            @RequestParam(defaultValue = "false") boolean unmask,
+            @AuthenticationPrincipal OfficerPrincipal principal,
+            HttpServletRequest httpReq) {
+        Enterprise e = enterpriseRepository.findById(id).orElse(null);
+        if (e == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "Không tìm thấy doanh nghiệp."));
+        }
+        auditLogService.record(principal.username(), principal.role(),
+                unmask ? "UNMASK_ENTERPRISE_CONTACT" : "VIEW_ENTERPRISE",
+                "dn:" + e.getId(),
+                (unmask ? "Mở xem SĐT liên hệ đại diện " : "Xem hồ sơ ") + e.getName(),
+                httpReq);
+        return ResponseEntity.ok(toEnterpriseDto(e, unmask));
     }
 
     @PostMapping("/assistant/ask")
@@ -313,10 +376,36 @@ public class OfficerController {
         return m;
     }
 
+    private Map<String, Object> toEnterpriseDto(Enterprise e, boolean unmaskContact) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", e.getId());
+        m.put("zoneCode", e.getZoneCode());
+        m.put("zoneName", e.getZoneName());
+        m.put("name", e.getName());
+        m.put("industry", e.getIndustry());
+        m.put("nationality", e.getNationality());
+        m.put("fdi", e.isFdi());
+        m.put("lotLocation", e.getLotLocation());
+        m.put("leasedAreaSqm", e.getLeasedAreaSqm());
+        m.put("status", e.getStatus().name());
+        m.put("hasContact", e.getContactInfo() != null && !e.getContactInfo().isBlank());
+        if (e.getContactInfo() == null || e.getContactInfo().isBlank()) {
+            m.put("contactInfo", "Chưa cập nhật");
+        } else {
+            m.put("contactInfo", unmaskContact ? e.getContactInfo() : maskContactPhone(e.getContactInfo()));
+        }
+        m.put("note", e.getNote());
+        return m;
+    }
+
+    private String maskContactPhone(String contact) {
+        return contact.replaceAll("(\\d{3})[.\\s]?\\d{3,4}[.\\s]?(\\d{3})", "$1****$2");
+    }
+
     private Map<String, Object> toFieldLogDto(FieldLog log) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", log.getId());
-        m.put("officerName", log.getOfficer().getRankTitle() + " " + log.getOfficer().getFullName());
+        m.put("officerName", log.getOfficer().getFullName());
         m.put("areaId", log.getArea().getId());
         m.put("areaName", log.getArea().getName());
         m.put("logType", log.getLogType());

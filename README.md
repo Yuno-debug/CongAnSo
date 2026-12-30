@@ -89,10 +89,10 @@ eas build -p android --profile preview
 
 ---
 
-## 3. Tài khoản Demo có sẵn (100% dữ liệu giả lập)
+## 3. Tài khoản Cán bộ Đồn CA KCN Bắc Đồng Phú (xác thực 2FA OTP)
 
 | Vai trò | Tên đăng nhập | Mật khẩu | Mã 2FA OTP | Phạm vi quyền |
 | :--- | :--- | :--- | :--- | :--- |
-| **Chỉ huy Công an xã** | `chihuy` | `Demo@123456` | `123456` | Xem toàn địa bàn + Bản đồ điểm nóng + Nhật ký truy vết (Audit Log) |
-| **CSKV Khu phố 1** | `cskv1` | `Demo@123456` | `123456` | Chỉ xem & xử lý tin báo thuộc Khu phố 1 (bị chặn 403 nếu xem khu khác) |
-| **CSKV Khu phố 2** | `cskv2` | `Demo@123456` | `123456` | Chỉ xem & xử lý tin báo thuộc Khu phố 2 |
+| **Trưởng Đồn CA KCN** | `truongdon` | `DonKcn@2026` | `246810` | Toàn địa bàn KCN (Khu A + Khu B) + 70 DN + Nhật ký bảo mật & Chặn IP |
+| **CSKV Khu A** | `cskv_khua` | `KhuA@2026` | `112233` | Phụ trách Khu A (49 DN TM-DV & Sản xuất) — chặn 403 nếu xem Khu B |
+| **CSKV Khu B** | `cskv_khub` | `KhuB@2026` | `445566` | Phụ trách Khu B (21 DN FDI & sản xuất) — chặn 403 nếu xem Khu A |

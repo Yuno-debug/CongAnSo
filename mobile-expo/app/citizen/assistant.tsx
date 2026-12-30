@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -13,16 +15,24 @@ import { api, RagAnswer } from '@/lib/api';
 import { COLORS, SHADOW } from '@/theme';
 
 const DEFAULT_QUESTIONS = [
-  'Đăng ký tạm trú cần những giấy tờ gì?',
+  'Khai báo tạm trú cho người nước ngoài theo Thông tư 87/2026 trong bao lâu?',
+  'Quy định giấy phép lao động cho người nước ngoài theo Nghị định 393/2026?',
+  'Đăng ký tạm trú cho công nhân ở trọ cần những giấy tờ gì?',
   'Chủ nhà trọ thông báo lưu trú như thế nào?',
-  'Xin giấy xác nhận cư trú CT07 mất bao lâu?',
-  'Đăng ký tài khoản VNeID mức 2 ở đâu?',
 ];
 
 interface ChatTurn {
   id: number;
   question: string;
   answer: RagAnswer;
+}
+
+function cleanDisplayText(raw: string): string {
+  return (raw || '')
+    .replace(/\*\*(.*?)\*\*/g, '$1')
+    .replace(/^\s*\*\s+/gm, '- ')
+    .replace(/\*\*/g, '')
+    .trim();
 }
 
 export default function CitizenAssistantScreen() {
@@ -53,23 +63,32 @@ export default function CitizenAssistantScreen() {
   };
 
   return (
-    <View style={styles.root}>
-      <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
+    <KeyboardAvoidingView
+      style={styles.root}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? 88 : 0}
+    >
+      <ScrollView
+        contentContainerStyle={styles.container}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+      >
         <View style={styles.introCard}>
           <Ionicons name="sparkles" size={20} color={COLORS.primary} />
           <Text style={styles.introText}>
-            Đặt câu hỏi về thủ tục cư trú, lưu trú, VNeID hoặc chọn nhanh chủ đề bên dưới. Có thể dùng micro trên bàn phím để nói tiếng Việt.
+            Đặt câu hỏi về thủ tục cư trú, tạm trú người nước ngoài, giấy phép lao động hoặc chọn nhanh câu hỏi bên dưới.
           </Text>
         </View>
 
         <Text style={styles.label}>Câu hỏi thường gặp</Text>
-        <View style={styles.chipsWrap}>
+        <View style={styles.chipsList}>
           {quickList.map((q) => (
             <Pressable
               key={q}
               style={({ pressed }) => [styles.chip, pressed && { opacity: 0.8 }]}
               onPress={() => handleAsk(q)}
             >
+              <Ionicons name="help-circle-outline" size={16} color={COLORS.primary} style={{ marginTop: 1 }} />
               <Text style={styles.chipText}>{q}</Text>
             </Pressable>
           ))}
@@ -93,10 +112,10 @@ export default function CitizenAssistantScreen() {
             <View style={styles.answerCard}>
               <View style={styles.answerHeader}>
                 <Ionicons name="shield-checkmark" size={17} color={COLORS.primary} />
-                <Text style={styles.answerHeaderText}>Trợ lý Công an xã số</Text>
+                <Text style={styles.answerHeaderText}>Trợ lý Đồn CA KCN Bắc Đồng Phú</Text>
               </View>
 
-              <Text style={styles.answerText}>{turn.answer.answer}</Text>
+              <Text style={styles.answerText}>{cleanDisplayText(turn.answer.answer)}</Text>
 
               {turn.answer.checklist && turn.answer.checklist.length > 0 ? (
                 <View style={styles.checklistBox}>
@@ -166,12 +185,12 @@ export default function CitizenAssistantScreen() {
           </Pressable>
         </View>
       </View>
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: COLORS.bg },
+  root: { flex: 1, backgroundColor: COLORS.bg, width: '100%', overflow: 'hidden' },
   container: { padding: 16, paddingBottom: 24, maxWidth: 640, width: '100%', alignSelf: 'center' },
   introCard: {
     flexDirection: 'row',
@@ -183,16 +202,21 @@ const styles = StyleSheet.create({
   },
   introText: { flex: 1, fontSize: 13, color: COLORS.primary, lineHeight: 19 },
   label: { fontSize: 13, fontWeight: '700', color: COLORS.textMuted, marginBottom: 8, textTransform: 'uppercase' },
-  chipsWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 16 },
+  chipsList: { gap: 8, marginBottom: 16, width: '100%' },
   chip: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    width: '100%',
+    maxWidth: '100%',
     backgroundColor: COLORS.card,
     borderWidth: 1,
     borderColor: COLORS.border,
-    borderRadius: 20,
+    borderRadius: 12,
     paddingHorizontal: 13,
-    paddingVertical: 8,
+    paddingVertical: 10,
   },
-  chipText: { fontSize: 13, color: COLORS.primary, fontWeight: '600' },
+  chipText: { flex: 1, flexShrink: 1, fontSize: 13.5, color: COLORS.primary, fontWeight: '600', lineHeight: 19 },
   loadingCard: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -206,7 +230,7 @@ const styles = StyleSheet.create({
   },
   loadingText: { fontSize: 13.5, color: COLORS.textMuted, fontWeight: '600' },
   errorText: { color: COLORS.accent, marginBottom: 12, fontSize: 13.5, fontWeight: '600' },
-  turnBlock: { gap: 8, marginBottom: 16 },
+  turnBlock: { gap: 8, marginBottom: 16, width: '100%' },
   userBubble: {
     alignSelf: 'flex-end',
     maxWidth: '88%',
@@ -218,6 +242,7 @@ const styles = StyleSheet.create({
   },
   userBubbleText: { color: COLORS.white, fontSize: 14.5, lineHeight: 20 },
   answerCard: {
+    width: '100%',
     backgroundColor: COLORS.card,
     borderRadius: 15,
     padding: 16,
@@ -226,7 +251,7 @@ const styles = StyleSheet.create({
     ...SHADOW,
   },
   answerHeader: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 8 },
-  answerHeaderText: { fontSize: 14, fontWeight: '700', color: COLORS.primary },
+  answerHeaderText: { flex: 1, fontSize: 14, fontWeight: '700', color: COLORS.primary },
   answerText: { fontSize: 14.5, color: COLORS.text, lineHeight: 22 },
   checklistBox: {
     marginTop: 14,
@@ -261,8 +286,9 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.card,
     borderTopWidth: 1,
     borderTopColor: COLORS.border,
-    paddingHorizontal: 14,
+    paddingHorizontal: 12,
     paddingVertical: 10,
+    width: '100%',
   },
   composerInner: {
     flexDirection: 'row',
@@ -274,15 +300,16 @@ const styles = StyleSheet.create({
   },
   input: {
     flex: 1,
+    minWidth: 0,
     minHeight: 44,
     maxHeight: 100,
     backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.border,
     borderRadius: 12,
-    paddingHorizontal: 13,
+    paddingHorizontal: 12,
     paddingVertical: 10,
-    fontSize: 14.5,
+    fontSize: 16,
     color: COLORS.text,
   },
   sendBtn: {

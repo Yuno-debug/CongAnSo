@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
+  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -17,6 +18,8 @@ import {
   api,
   AuditLogItem,
   BlockedIpItem,
+  EnterpriseItem,
+  EnterpriseListResponse,
   ExtractedFormDraft,
   FieldLogItem,
   getApiBaseUrl,
@@ -30,6 +33,7 @@ import { detectSmartLocation } from '@/lib/geo';
 import {
   formatAuditAction,
   formatCategory,
+  formatEnterpriseStatus,
   formatFieldLogType,
   formatGeoStatus,
   formatPriority,
@@ -41,8 +45,9 @@ import { CccdQrModal } from '@/components/CccdQrModal';
 import { HotspotMap } from '@/components/HotspotMap';
 import { COLORS, SHADOW } from '@/theme';
 
-type TabKey = 'reports' | 'legal' | 'forms' | 'field';
+type TabKey = 'reports' | 'enterprises' | 'legal' | 'forms' | 'field';
 type ReportFilter = 'ALL' | 'KHAN_CAP' | 'OPEN' | 'SUSPECT';
+type FieldSubTab = 'map' | 'logs' | 'security';
 
 interface ReasonPreset {
   label: string;
@@ -53,6 +58,16 @@ interface ReasonPreset {
 const REASON_PRESETS: Record<'VPHC' | 'TO_GIAC' | 'KIEM_TRA_CU_TRU', ReasonPreset[]> = {
   VPHC: [
     {
+      label: 'Không khai báo tạm trú người nước ngoài (TT 87/2026)',
+      legalBasis: 'Điều 33 Luật 47/2014 (sửa đổi 2019, 2023), Thông tư 87/2026/TT-BCA và Điều 18 Nghị định 144/2021/NĐ-CP.',
+      penalty: 'Phạt tiền từ 3.000.000đ đến 5.000.000đ đối với cá nhân (gấp 2 lần với tổ chức); yêu cầu khai báo tạm trú ngay.',
+    },
+    {
+      label: 'Vi phạm quy định lao động nước ngoài (NĐ 393/2026)',
+      legalBasis: 'Mục 3 Chương XI (Điều 151 - 157) Bộ luật Lao động 2019 và Nghị định 393/2026/NĐ-CP.',
+      penalty: 'Lập biên bản kiểm tra việc sử dụng lao động nước ngoài và giấy phép lao động, phối hợp xử lý theo thẩm quyền.',
+    },
+    {
       label: 'Không đăng ký tạm trú quá 30 ngày',
       legalBasis: 'Điểm a Khoản 1 Điều 9 Nghị định 144/2021/NĐ-CP về quản lý cư trú.',
       penalty: 'Phạt tiền từ 500.000đ đến 1.000.000đ đối với cá nhân; yêu cầu đăng ký tạm trú theo quy định.',
@@ -61,11 +76,6 @@ const REASON_PRESETS: Record<'VPHC' | 'TO_GIAC' | 'KIEM_TRA_CU_TRU', ReasonPrese
       label: 'Không thực hiện thông báo lưu trú',
       legalBasis: 'Điểm b Khoản 1 Điều 9 Nghị định 144/2021/NĐ-CP và Điều 30 Luật Cư trú 2020.',
       penalty: 'Phạt tiền từ 500.000đ đến 1.000.000đ (gấp 2 lần với tổ chức).',
-    },
-    {
-      label: 'Gây tiếng ồn quá 22 giờ làm mất yên tĩnh',
-      legalBasis: 'Điểm a Khoản 1 Điều 8 Nghị định 144/2021/NĐ-CP về đảm bảo sự yên tĩnh chung.',
-      penalty: 'Phạt cảnh cáo hoặc phạt tiền từ 500.000đ đến 1.000.000đ; chấm dứt ngay hành vi vi phạm.',
     },
     {
       label: 'Gây rối trật tự công cộng / ẩu đả',
@@ -114,6 +124,11 @@ export default function OfficerDashboardScreen() {
   const [fieldLogs, setFieldLogs] = useState<FieldLogItem[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
   const [blockedIps, setBlockedIps] = useState<BlockedIpItem[]>([]);
+  const [enterpriseData, setEnterpriseData] = useState<EnterpriseListResponse | null>(null);
+  const [enterpriseSearch, setEnterpriseSearch] = useState('');
+  const [enterpriseZone, setEnterpriseZone] = useState<'ALL' | 'KHU_A_TMDV' | 'KHU_A_SX' | 'KHU_B'>('ALL');
+  const [enterpriseFdiOnly, setEnterpriseFdiOnly] = useState(false);
+  const [unmaskedContacts, setUnmaskedContacts] = useState<Record<number, string>>({});
   const [selectedReport, setSelectedReport] = useState<ReportItem | null>(null);
   const [reportPhotoUrl, setReportPhotoUrl] = useState<string | null>(null);
   const [officerNoteInput, setOfficerNoteInput] = useState('');
@@ -132,10 +147,13 @@ export default function OfficerDashboardScreen() {
   const [scannedCccd, setScannedCccd] = useState<CccdQrData | null>(null);
   const [draft, setDraft] = useState<ExtractedFormDraft | null>(null);
   const [formLoading, setFormLoading] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
   const [qrTarget, setQrTarget] = useState<'form' | 'field' | null>(null);
 
-  // Tab Ghi nhan hien truong
+  // Tab Dia ban chia 3 muc con sach se: Ban do | So cong tac | Bao mat (Truong Don)
+  const [fieldSubTab, setFieldSubTab] = useState<FieldSubTab>('map');
   const [logType, setLogType] = useState<'KIEM_TRA_CU_TRU' | 'TUAN_TRA' | 'NHAC_LICH'>('KIEM_TRA_CU_TRU');
+  const [logAreaId, setLogAreaId] = useState<number | null>(null);
   const [logTitle, setLogTitle] = useState('');
   const [logNote, setLogNote] = useState('');
   const [logCoords, setLogCoords] = useState<{ lat: number; lng: number; address?: string } | null>(null);
@@ -177,14 +195,16 @@ export default function OfficerDashboardScreen() {
   const loadDashboardData = async () => {
     if (!token) return;
     try {
-      const [repList, hsList, logs] = await Promise.all([
+      const [repList, hsList, logs, entData] = await Promise.all([
         api.getOfficerReports(token),
         api.getHotspots(token),
         api.getFieldLogs(token),
+        api.getEnterprises({}, token),
       ]);
       setReports(repList);
       setHotspots(hsList);
       setFieldLogs(logs);
+      setEnterpriseData(entData);
       if (user?.role === 'CHI_HUY') {
         const [audits, ips] = await Promise.all([
           api.getAuditLogs(token),
@@ -258,6 +278,34 @@ export default function OfficerDashboardScreen() {
     loadDashboardData();
   };
 
+  const handleUnmaskEnterpriseContact = async (ent: EnterpriseItem) => {
+    if (!token) return;
+    try {
+      const detail = await api.getEnterpriseDetail(ent.id, true, token);
+      setUnmaskedContacts((prev) => ({ ...prev, [ent.id]: detail.contactInfo }));
+      if (user?.role === 'CHI_HUY') {
+        api.getAuditLogs(token).then(setAuditLogs).catch(() => {});
+      }
+    } catch (e: unknown) {
+      setStatusMsg(e instanceof Error ? e.message : 'Không thể giải mã thông tin liên hệ.');
+    }
+  };
+
+  const handleInspectEnterprise = (ent: EnterpriseItem) => {
+    setLogType('KIEM_TRA_CU_TRU');
+    const matchedArea = hotspots.find((h) =>
+      ent.zoneCode === 'KHU_B' ? h.code === 'KHU_B' : h.code === 'KHU_A'
+    );
+    if (matchedArea) setLogAreaId(matchedArea.areaId);
+    setLogTitle(`Kiểm tra DN: ${ent.name}`);
+    setLogNote(
+      `Địa điểm: ${ent.lotLocation} (${ent.zoneName}). Quốc tịch đầu tư: ${ent.nationality}. Kiểm tra khai báo tạm trú người nước ngoài (TT 87/2026) và ANTT.`
+    );
+    setFieldSubTab('logs');
+    setTab('field');
+    setStatusMsg(`Đã mở sẵn phiếu kiểm tra cho ${ent.name}.`);
+  };
+
   const handleAskLegal = async (preset?: string) => {
     if (!token) return;
     const q = (preset ?? legalQuery).trim();
@@ -293,19 +341,20 @@ export default function OfficerDashboardScreen() {
 
   const handleExtractDraft = async () => {
     if (!token) return;
+    setFormError(null);
     const textToAnalyze = narrative.trim() || (selectedReason.trim() ? `Lý do xử lý: ${selectedReason.trim()}.` : '');
     if (!textToAnalyze) {
-      setStatusMsg('Vui lòng quét QR CCCD, chọn lý do xử lý hoặc nhập diễn biến vụ việc.');
+      setFormError('Vui lòng quét QR CCCD, chọn lý do xử lý hoặc nhập diễn biến vụ việc.');
       return;
     }
     setFormLoading(true);
     setStatusMsg(null);
     try {
       const res = await api.extractForm(textToAnalyze, formType, token);
-      setDraft({
+      const nextDraft: ExtractedFormDraft = {
         ...res,
-        citizenName: scannedCccd?.fullName || res.citizenName,
-        citizenCccd: scannedCccd?.cccd || res.citizenCccd,
+        citizenName: scannedCccd?.fullName || res.citizenName || '',
+        citizenCccd: scannedCccd?.cccd || res.citizenCccd || '',
         dateOfBirth: scannedCccd?.dateOfBirth || res.dateOfBirth,
         gender: scannedCccd?.gender || res.gender,
         permanentAddress: scannedCccd?.permanentAddress || res.permanentAddress,
@@ -313,9 +362,15 @@ export default function OfficerDashboardScreen() {
         summary: narrative.trim() || res.summary,
         citizenStatement:
           res.citizenStatement || 'Tôi công nhận nội dung biên bản đúng sự thật và cam kết chấp hành.',
-      });
+      };
+      setDraft(nextDraft);
+      if (!nextDraft.citizenName.trim() || !/^\d{12}$/.test(nextDraft.citizenCccd.trim())) {
+        setFormError(
+          'Chưa có thông tin công dân. Vui lòng Quét QR CCCD hoặc nhập đầy đủ Họ tên và Số CCCD (12 chữ số) trước khi xuất biên bản.'
+        );
+      }
     } catch (e: unknown) {
-      setStatusMsg(e instanceof Error ? e.message : 'Lỗi phân tích nội dung.');
+      setFormError(e instanceof Error ? e.message : 'Lỗi phân tích nội dung.');
     } finally {
       setFormLoading(false);
     }
@@ -398,6 +453,30 @@ export default function OfficerDashboardScreen() {
 
   const handleDownloadDocx = async () => {
     if (!token || !draft) return;
+    setFormError(null);
+
+    const name = (draft.citizenName || '').trim();
+    const cccd = (draft.citizenCccd || '').trim();
+    const reason = (draft.reason || '').trim();
+    const loc = (draft.location || '').trim();
+
+    if (!name || name.includes('[')) {
+      setFormError('Thiếu Họ và tên người liên quan. Vui lòng Quét QR CCCD hoặc nhập đầy đủ họ tên.');
+      return;
+    }
+    if (!/^\d{12}$/.test(cccd)) {
+      setFormError('Số CCCD chưa hợp lệ (bắt buộc đúng 12 chữ số). Vui lòng Quét QR CCCD hoặc nhập lại.');
+      return;
+    }
+    if (!reason) {
+      setFormError('Vui lòng chọn hoặc nhập Lý do xử lý / Hành vi vi phạm.');
+      return;
+    }
+    if (!loc) {
+      setFormError('Vui lòng nhập Địa điểm lập biên bản.');
+      return;
+    }
+
     setFormLoading(true);
     try {
       await downloadAndOpenDocx(
@@ -411,7 +490,7 @@ export default function OfficerDashboardScreen() {
         api.getAuditLogs(token).then(setAuditLogs).catch(() => {});
       }
     } catch (e: unknown) {
-      setStatusMsg(e instanceof Error ? e.message : 'Lỗi tải file biên bản.');
+      setFormError(e instanceof Error ? e.message : 'Lỗi tải file biên bản.');
     } finally {
       setFormLoading(false);
     }
@@ -428,10 +507,14 @@ export default function OfficerDashboardScreen() {
   };
 
   const handleAddFieldLog = async () => {
-    if (!token || !logTitle.trim() || !logNote.trim()) return;
+    if (!token || !logTitle.trim() || !logNote.trim()) {
+      setStatusMsg('Vui lòng nhập tiêu đề và nội dung ghi nhận hiện trường.');
+      return;
+    }
+    const targetAreaId = user?.areaId ?? logAreaId ?? hotspots[0]?.areaId ?? 1;
     await api.createFieldLog(
       {
-        areaId: user?.areaId ?? hotspots[0]?.areaId ?? 1,
+        areaId: targetAreaId,
         logType,
         title: logTitle.trim(),
         note: logNote.trim(),
@@ -483,9 +566,7 @@ export default function OfficerDashboardScreen() {
       <View style={styles.officerBar}>
         <View style={{ flex: 1 }}>
           <Text style={styles.officerName}>{user.fullName}</Text>
-          <Text style={styles.officerMeta}>
-            {user.rankTitle} · {user.areaName}
-          </Text>
+          <Text style={styles.officerMeta}>{user.areaName}</Text>
         </View>
         <Pressable
           style={({ pressed }) => [styles.logoutBtn, pressed && { opacity: 0.75 }]}
@@ -512,7 +593,8 @@ export default function OfficerDashboardScreen() {
       <View style={styles.tabBar}>
         {[
           { key: 'reports' as TabKey, label: 'Tin báo', icon: 'notifications-outline' as const },
-          { key: 'legal' as TabKey, label: 'Tra cứu luật', icon: 'book-outline' as const },
+          { key: 'enterprises' as TabKey, label: 'DN KCN', icon: 'business-outline' as const },
+          { key: 'legal' as TabKey, label: 'Luật', icon: 'book-outline' as const },
           { key: 'forms' as TabKey, label: 'Biên bản', icon: 'document-text-outline' as const },
           { key: 'field' as TabKey, label: 'Địa bàn', icon: 'map-outline' as const },
         ].map((t) => (
@@ -661,6 +743,18 @@ export default function OfficerDashboardScreen() {
                 />
 
                 <View style={styles.detailActions}>
+                  {selectedReport.latitude && selectedReport.longitude ? (
+                    <Pressable
+                      style={styles.secondaryBtn}
+                      onPress={() =>
+                        Linking.openURL(
+                          `https://www.google.com/maps/dir/?api=1&destination=${selectedReport.latitude},${selectedReport.longitude}&travelmode=driving`
+                        ).catch(() => {})
+                      }
+                    >
+                      <Text style={styles.secondaryBtnText}>Chỉ đường Google Maps</Text>
+                    </Pressable>
+                  ) : null}
                   {!selectedReport.anonymous ? (
                     <Pressable
                       style={styles.secondaryBtn}
@@ -739,14 +833,159 @@ export default function OfficerDashboardScreen() {
           </View>
         ) : null}
 
+        {tab === 'enterprises' ? (
+          <View style={{ gap: 12 }}>
+            <Text style={styles.sectionTitle}>Sổ tay Doanh nghiệp KCN Bắc Đồng Phú</Text>
+
+            {enterpriseData ? (
+              <View style={styles.kpiRow}>
+                <View style={styles.kpiCard}>
+                  <Text style={styles.kpiValue}>{enterpriseData.stats.total}</Text>
+                  <Text style={styles.kpiLabel}>Tổng DN</Text>
+                </View>
+                <View style={styles.kpiCard}>
+                  <Text style={[styles.kpiValue, { color: COLORS.gold }]}>
+                    {enterpriseData.stats.fdi}
+                  </Text>
+                  <Text style={styles.kpiLabel}>FDI Nước ngoài</Text>
+                </View>
+                <View style={styles.kpiCard}>
+                  <Text style={[styles.kpiValue, { color: COLORS.success }]}>
+                    {enterpriseData.stats.active}
+                  </Text>
+                  <Text style={styles.kpiLabel}>Đang hoạt động</Text>
+                </View>
+              </View>
+            ) : null}
+
+            <TextInput
+              style={styles.input}
+              value={enterpriseSearch}
+              onChangeText={setEnterpriseSearch}
+              placeholder="Tìm tên công ty, số lô (VD: Lô H10), quốc tịch (Trung Quốc, Đài Loan)..."
+              placeholderTextColor={COLORS.textLight}
+            />
+
+            <View style={styles.filterRow}>
+              {[
+                { key: 'ALL' as const, label: 'Tất cả' },
+                { key: 'KHU_A_TMDV' as const, label: 'Khu A TM-DV' },
+                { key: 'KHU_A_SX' as const, label: 'Khu A SX' },
+                { key: 'KHU_B' as const, label: 'Khu B' },
+              ].map((z) => (
+                <Pressable
+                  key={z.key}
+                  style={[styles.filterPill, enterpriseZone === z.key && styles.filterPillActive]}
+                  onPress={() => setEnterpriseZone(z.key)}
+                >
+                  <Text
+                    style={[
+                      styles.filterPillText,
+                      enterpriseZone === z.key && styles.filterPillTextActive,
+                    ]}
+                  >
+                    {z.label}
+                  </Text>
+                </Pressable>
+              ))}
+              <Pressable
+                style={[styles.filterPill, enterpriseFdiOnly && styles.filterPillActive]}
+                onPress={() => setEnterpriseFdiOnly((v) => !v)}
+              >
+                <Text
+                  style={[
+                    styles.filterPillText,
+                    enterpriseFdiOnly && styles.filterPillTextActive,
+                  ]}
+                >
+                  Chỉ FDI
+                </Text>
+              </Pressable>
+            </View>
+
+            {(enterpriseData?.items || [])
+              .filter((e) => {
+                if (enterpriseZone !== 'ALL' && e.zoneCode !== enterpriseZone) return false;
+                if (enterpriseFdiOnly && !e.fdi) return false;
+                const q = enterpriseSearch.trim().toLowerCase();
+                if (!q) return true;
+                return (
+                  e.name.toLowerCase().includes(q) ||
+                  e.lotLocation.toLowerCase().includes(q) ||
+                  e.nationality.toLowerCase().includes(q) ||
+                  e.industry.toLowerCase().includes(q)
+                );
+              })
+              .map((e) => {
+                const st = formatEnterpriseStatus(e.status);
+                const revealed = unmaskedContacts[e.id];
+                return (
+                  <View key={e.id} style={styles.card}>
+                    <View style={styles.rowBetween}>
+                      <Text style={styles.reportCode}>{e.zoneName}</Text>
+                      <View style={styles.badgeRow}>
+                        {e.fdi ? (
+                          <View style={[styles.badge, { backgroundColor: COLORS.goldSoft }]}>
+                            <Text style={[styles.badgeText, { color: COLORS.gold }]}>
+                              FDI · {e.nationality}
+                            </Text>
+                          </View>
+                        ) : null}
+                        <View style={[styles.badge, { backgroundColor: st.bg }]}>
+                          <Text style={[styles.badgeText, { color: st.color }]}>{st.label}</Text>
+                        </View>
+                      </View>
+                    </View>
+                    <Text style={styles.cardTitle}>{e.name}</Text>
+                    <Text style={styles.cardSub}>
+                      {e.lotLocation} · {e.industry}
+                    </Text>
+                    <Text style={styles.cardFooter}>
+                      Liên hệ đại diện: {revealed || e.contactInfo}
+                    </Text>
+                    <View style={styles.detailActions}>
+                      {e.hasContact && !revealed ? (
+                        <Pressable
+                          style={styles.secondaryBtn}
+                          onPress={() => handleUnmaskEnterpriseContact(e)}
+                        >
+                          <Text style={styles.secondaryBtnText}>Xem SĐT đại diện</Text>
+                        </Pressable>
+                      ) : null}
+                      <Pressable
+                        style={styles.secondaryBtn}
+                        onPress={() =>
+                          Linking.openURL(
+                            `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+                              `${e.name} KCN Bắc Đồng Phú`
+                            )}`
+                          ).catch(() => {})
+                        }
+                      >
+                        <Text style={styles.secondaryBtnText}>Google Maps</Text>
+                      </Pressable>
+                      <Pressable
+                        style={styles.primaryBtn}
+                        onPress={() => handleInspectEnterprise(e)}
+                      >
+                        <Text style={styles.primaryBtnText}>Lập phiếu kiểm tra</Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                );
+              })}
+          </View>
+        ) : null}
+
         {tab === 'legal' ? (
           <View style={{ gap: 12 }}>
             <Text style={styles.sectionTitle}>Tra cứu quy trình và pháp luật</Text>
             <View style={styles.chipsWrap}>
               {[
-                'Mức phạt không đăng ký tạm trú theo Nghị định 144?',
+                'Khai báo tạm trú cho người nước ngoài theo Thông tư 87/2026/TT-BCA?',
+                'Quy định người lao động nước ngoài theo Nghị định 393/2026/NĐ-CP?',
+                'Mức phạt không khai báo tạm trú theo Nghị định 144/2021?',
                 'Trình tự tiếp nhận tố giác tin báo tội phạm?',
-                'Xử lý ban đầu vụ việc gây rối trật tự công cộng?',
               ].map((q) => (
                 <Pressable key={q} style={styles.chip} onPress={() => handleAskLegal(q)}>
                   <Text style={styles.chipText}>{q}</Text>
@@ -772,7 +1011,12 @@ export default function OfficerDashboardScreen() {
             {legalAnswer ? (
               <View style={styles.card}>
                 <Text style={styles.cardTitle}>Hướng dẫn nghiệp vụ</Text>
-                <Text style={styles.answerBody}>{legalAnswer.answer}</Text>
+                <Text style={styles.answerBody}>
+                  {(legalAnswer.answer || '')
+                    .replace(/\*\*(.*?)\*\*/g, '$1')
+                    .replace(/^\s*\*\s+/gm, '- ')
+                    .replace(/\*\*/g, '')}
+                </Text>
                 {legalAnswer.checklist.length > 0 ? (
                   <View style={styles.stepBox}>
                     {legalAnswer.checklist.map((step, i) => (
@@ -868,6 +1112,13 @@ export default function OfficerDashboardScreen() {
               )}
             </Pressable>
 
+            {formError ? (
+              <View style={styles.formErrorBox}>
+                <Ionicons name="alert-circle" size={16} color={COLORS.accent} />
+                <Text style={styles.formErrorText}>{formError}</Text>
+              </View>
+            ) : null}
+
             {draft ? (
               <View style={styles.card}>
                 <View style={styles.piiProofBox}>
@@ -960,112 +1211,177 @@ export default function OfficerDashboardScreen() {
         ) : null}
 
         {tab === 'field' ? (
-          <View style={{ gap: 16 }}>
-            <HotspotMap hotspots={hotspots} />
-
-            <View style={styles.card}>
-              <View style={styles.rowBetween}>
-                <Text style={styles.sectionTitle}>Ghi nhận hiện trường</Text>
-                <Pressable style={styles.qrBtn} onPress={() => setQrTarget('field')}>
-                  <Ionicons name="qr-code-outline" size={16} color={COLORS.primary} />
-                  <Text style={styles.qrBtnText}>Quét QR CCCD</Text>
-                </Pressable>
-              </View>
-              <View style={styles.chipsWrap}>
-                {[
-                  { key: 'KIEM_TRA_CU_TRU' as const, label: 'Kiểm tra cư trú' },
-                  { key: 'TUAN_TRA' as const, label: 'Tuần tra' },
-                  { key: 'NHAC_LICH' as const, label: 'Nhắc lịch' },
-                ].map((lt) => (
-                  <Pressable
-                    key={lt.key}
-                    style={[styles.chip, logType === lt.key && styles.chipActive]}
-                    onPress={() => setLogType(lt.key)}
+          <View style={{ gap: 14 }}>
+            {/* Thanh chuyen muc con gon gang: Ban do | So cong tac | Bao mat (rieng Truong Don) */}
+            <View style={styles.subTabBar}>
+              <Pressable
+                style={[styles.subTabBtn, fieldSubTab === 'map' && styles.subTabBtnActive]}
+                onPress={() => setFieldSubTab('map')}
+              >
+                <Text style={[styles.subTabText, fieldSubTab === 'map' && styles.subTabTextActive]}>
+                  Bản đồ
+                </Text>
+              </Pressable>
+              <Pressable
+                style={[styles.subTabBtn, fieldSubTab === 'logs' && styles.subTabBtnActive]}
+                onPress={() => setFieldSubTab('logs')}
+              >
+                <Text style={[styles.subTabText, fieldSubTab === 'logs' && styles.subTabTextActive]}>
+                  Sổ công tác
+                </Text>
+              </Pressable>
+              {user.role === 'CHI_HUY' ? (
+                <Pressable
+                  style={[styles.subTabBtn, fieldSubTab === 'security' && styles.subTabBtnActive]}
+                  onPress={() => setFieldSubTab('security')}
+                >
+                  <Text
+                    style={[
+                      styles.subTabText,
+                      fieldSubTab === 'security' && styles.subTabTextActive,
+                    ]}
                   >
-                    <Text style={[styles.chipText, logType === lt.key && { color: COLORS.white }]}>
-                      {lt.label}
-                    </Text>
-                  </Pressable>
-                ))}
-              </View>
-              <TextInput
-                style={styles.input}
-                value={logTitle}
-                onChangeText={setLogTitle}
-                placeholder="Tiêu đề công tác tại địa bàn"
-                placeholderTextColor={COLORS.textLight}
-              />
-              <TextInput
-                style={[styles.input, { minHeight: 72, textAlignVertical: 'top' }]}
-                value={logNote}
-                onChangeText={setLogNote}
-                placeholder="Ghi nhận tình hình thực tế..."
-                placeholderTextColor={COLORS.textLight}
-                multiline
-              />
-              <View style={styles.fieldBtnRow}>
-                <Pressable style={styles.secondaryBtn} onPress={handleCaptureFieldGps}>
-                  <Text style={styles.secondaryBtnText}>
-                    {logCoords ? 'Đã định vị GPS' : 'Gắn vị trí hiện tại'}
+                    Bảo mật & Log
                   </Text>
                 </Pressable>
-                <Pressable style={[styles.primaryBtn, { flex: 1 }]} onPress={handleAddFieldLog}>
-                  <Text style={styles.primaryBtnText}>Lưu ghi nhận</Text>
-                </Pressable>
-              </View>
+              ) : null}
             </View>
 
-            {fieldLogs.map((l) => (
-              <View key={l.id} style={styles.card}>
-                <View style={styles.rowBetween}>
-                  <Text style={styles.reportCode}>{formatFieldLogType(l.logType)}</Text>
-                  <Text style={styles.cardFooter}>{formatTimeVi(l.createdAt)}</Text>
-                </View>
-                <Text style={styles.cardTitle}>{l.title}</Text>
-                <Text style={styles.cardSub}>{l.note}</Text>
-                <Text style={styles.cardFooter}>
-                  {l.officerName} · {l.areaName}
-                </Text>
-              </View>
-            ))}
+            {fieldSubTab === 'map' ? <HotspotMap hotspots={hotspots} /> : null}
 
-            {user.role === 'CHI_HUY' && blockedIps.length > 0 ? (
-              <View style={styles.card}>
-                <Text style={styles.sectionTitle}>Danh sách nguồn bị tạm khóa do báo giả</Text>
-                {blockedIps.map((b) => (
-                  <View key={b.id} style={styles.auditRow}>
-                    <View style={styles.rowBetween}>
-                      <Text style={styles.auditActor}>IP: {b.ipAddress}</Text>
-                      <Pressable style={styles.secondaryBtn} onPress={() => handleUnblockIp(b.id)}>
-                        <Text style={styles.secondaryBtnText}>Gỡ khóa</Text>
-                      </Pressable>
+            {fieldSubTab === 'logs' ? (
+              <View style={{ gap: 14 }}>
+                <View style={styles.card}>
+                  <View style={styles.rowBetween}>
+                    <Text style={styles.sectionTitle}>Ghi nhận hiện trường</Text>
+                    <Pressable style={styles.qrBtn} onPress={() => setQrTarget('field')}>
+                      <Ionicons name="qr-code-outline" size={16} color={COLORS.primary} />
+                      <Text style={styles.qrBtnText}>Quét QR CCCD</Text>
+                    </Pressable>
+                  </View>
+
+                  {user.role === 'CHI_HUY' && hotspots.length > 0 ? (
+                    <View style={styles.chipsWrap}>
+                      {hotspots.map((h) => {
+                        const active = (logAreaId ?? hotspots[0].areaId) === h.areaId;
+                        return (
+                          <Pressable
+                            key={h.areaId}
+                            style={[styles.chip, active && styles.chipActive]}
+                            onPress={() => setLogAreaId(h.areaId)}
+                          >
+                            <Text style={[styles.chipText, active && { color: COLORS.white }]}>
+                              {h.name}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
                     </View>
-                    <Text style={styles.auditDetail}>{b.reason}</Text>
+                  ) : null}
+
+                  <View style={styles.chipsWrap}>
+                    {[
+                      { key: 'KIEM_TRA_CU_TRU' as const, label: 'Kiểm tra cư trú' },
+                      { key: 'TUAN_TRA' as const, label: 'Tuần tra' },
+                      { key: 'NHAC_LICH' as const, label: 'Nhắc lịch' },
+                    ].map((lt) => (
+                      <Pressable
+                        key={lt.key}
+                        style={[styles.chip, logType === lt.key && styles.chipActive]}
+                        onPress={() => setLogType(lt.key)}
+                      >
+                        <Text style={[styles.chipText, logType === lt.key && { color: COLORS.white }]}>
+                          {lt.label}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+
+                  <TextInput
+                    style={styles.input}
+                    value={logTitle}
+                    onChangeText={setLogTitle}
+                    placeholder="Tiêu đề công tác tại địa bàn"
+                    placeholderTextColor={COLORS.textLight}
+                  />
+                  <TextInput
+                    style={[styles.input, { minHeight: 76, textAlignVertical: 'top' }]}
+                    value={logNote}
+                    onChangeText={setLogNote}
+                    placeholder="Ghi nhận tình hình thực tế..."
+                    placeholderTextColor={COLORS.textLight}
+                    multiline
+                  />
+                  <View style={styles.fieldBtnRow}>
+                    <Pressable style={styles.secondaryBtn} onPress={handleCaptureFieldGps}>
+                      <Text style={styles.secondaryBtnText}>
+                        {logCoords ? 'Đã định vị GPS' : 'Gắn vị trí hiện tại'}
+                      </Text>
+                    </Pressable>
+                    <Pressable style={[styles.primaryBtn, { flex: 1 }]} onPress={handleAddFieldLog}>
+                      <Text style={styles.primaryBtnText}>Lưu ghi nhận</Text>
+                    </Pressable>
+                  </View>
+                </View>
+
+                <Text style={styles.sectionTitle}>Lịch sử công tác địa bàn ({fieldLogs.length})</Text>
+                {fieldLogs.map((l) => (
+                  <View key={l.id} style={styles.card}>
+                    <View style={styles.rowBetween}>
+                      <Text style={styles.reportCode}>{formatFieldLogType(l.logType)}</Text>
+                      <Text style={styles.cardFooter}>{formatTimeVi(l.createdAt)}</Text>
+                    </View>
+                    <Text style={styles.cardTitle}>{l.title}</Text>
+                    <Text style={styles.cardSub}>{l.note}</Text>
+                    <Text style={styles.cardFooter}>
+                      {l.officerName} · {l.areaName}
+                    </Text>
                   </View>
                 ))}
               </View>
             ) : null}
 
-            {user.role === 'CHI_HUY' ? (
-              <View style={styles.card}>
-                <Text style={styles.sectionTitle}>Nhật ký truy vết bảo mật</Text>
-                {auditLogs.slice(0, 15).map((a) => {
-                  const act = formatAuditAction(a.action);
-                  return (
-                    <View key={a.id} style={styles.auditRow}>
-                      <View style={styles.rowBetween}>
-                        <View style={[styles.badge, { backgroundColor: act.bg }]}>
-                          <Text style={[styles.badgeText, { color: act.color }]}>{act.label}</Text>
+            {fieldSubTab === 'security' && user.role === 'CHI_HUY' ? (
+              <View style={{ gap: 14 }}>
+                <View style={styles.card}>
+                  <Text style={styles.sectionTitle}>Nguồn bị tạm khóa do báo giả</Text>
+                  {blockedIps.length === 0 ? (
+                    <Text style={styles.cardSub}>Chưa có địa chỉ mạng nào bị tạm khóa.</Text>
+                  ) : (
+                    blockedIps.map((b) => (
+                      <View key={b.id} style={styles.auditRow}>
+                        <View style={styles.rowBetween}>
+                          <Text style={styles.auditActor}>IP: {b.ipAddress}</Text>
+                          <Pressable style={styles.secondaryBtn} onPress={() => handleUnblockIp(b.id)}>
+                            <Text style={styles.secondaryBtnText}>Gỡ khóa</Text>
+                          </Pressable>
                         </View>
-                        <Text style={styles.auditTime}>{formatTimeVi(a.createdAt)}</Text>
+                        <Text style={styles.auditDetail}>{b.reason}</Text>
                       </View>
-                      <Text style={styles.auditActor}>
-                        Tài khoản: {a.actorUsername} · Đối tượng: {a.targetRef}
-                      </Text>
-                      <Text style={styles.auditDetail}>{a.detail}</Text>
-                    </View>
-                  );
-                })}
+                    ))
+                  )}
+                </View>
+
+                <View style={styles.card}>
+                  <Text style={styles.sectionTitle}>Nhật ký truy vết bảo mật</Text>
+                  {auditLogs.slice(0, 20).map((a) => {
+                    const act = formatAuditAction(a.action);
+                    return (
+                      <View key={a.id} style={styles.auditRow}>
+                        <View style={styles.rowBetween}>
+                          <View style={[styles.badge, { backgroundColor: act.bg }]}>
+                            <Text style={[styles.badgeText, { color: act.color }]}>{act.label}</Text>
+                          </View>
+                          <Text style={styles.auditTime}>{formatTimeVi(a.createdAt)}</Text>
+                        </View>
+                        <Text style={styles.auditActor}>
+                          Tài khoản: {a.actorUsername} · Đối tượng: {a.targetRef}
+                        </Text>
+                        <Text style={styles.auditDetail}>{a.detail}</Text>
+                      </View>
+                    );
+                  })}
+                </View>
               </View>
             ) : null}
           </View>
@@ -1220,17 +1536,46 @@ const styles = StyleSheet.create({
   aiHintTitle: { fontSize: 12, fontWeight: '700', color: COLORS.primary },
   aiHintText: { fontSize: 13, color: COLORS.text, marginTop: 3, lineHeight: 19 },
   detailActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 },
-  chipsWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chipsWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, width: '100%' },
   chip: {
+    maxWidth: '100%',
     backgroundColor: COLORS.card,
     borderWidth: 1,
     borderColor: COLORS.border,
-    borderRadius: 20,
+    borderRadius: 12,
     paddingHorizontal: 13,
-    paddingVertical: 8,
+    paddingVertical: 9,
   },
   chipActive: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
-  chipText: { fontSize: 12.5, fontWeight: '600', color: COLORS.primary },
+  chipText: { fontSize: 13, fontWeight: '600', color: COLORS.primary, flexShrink: 1, lineHeight: 18 },
+  subTabBar: {
+    flexDirection: 'row',
+    backgroundColor: '#E2E8F0',
+    borderRadius: 12,
+    padding: 4,
+    gap: 4,
+  },
+  subTabBtn: {
+    flex: 1,
+    paddingVertical: 9,
+    borderRadius: 9,
+    alignItems: 'center',
+  },
+  subTabBtnActive: {
+    backgroundColor: COLORS.card,
+    ...SHADOW,
+  },
+  subTabText: { fontSize: 13, fontWeight: '700', color: COLORS.textMuted },
+  subTabTextActive: { color: COLORS.primary },
+  formErrorBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 7,
+    backgroundColor: COLORS.accentSoft,
+    padding: 11,
+    borderRadius: 10,
+  },
+  formErrorText: { flex: 1, color: COLORS.accent, fontSize: 13, fontWeight: '600', lineHeight: 18 },
   label: { fontSize: 13, fontWeight: '700', color: COLORS.text },
   input: {
     backgroundColor: COLORS.surface,
@@ -1238,7 +1583,7 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
     borderRadius: 11,
     padding: 11,
-    fontSize: 14,
+    fontSize: 16,
     color: COLORS.text,
   },
   primaryBtn: {

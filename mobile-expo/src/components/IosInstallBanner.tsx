@@ -32,7 +32,7 @@ export function IosInstallBanner() {
         <Text style={styles.title}>
           {mode === 'inapp'
             ? 'Mở bằng Safari để cài lên màn hình chính'
-            : 'Thêm Công an xã số vào màn hình chính'}
+            : 'Thêm Đồn CA KCN Bắc Đồng Phú vào MH chính'}
         </Text>
         <Text style={styles.desc}>
           {mode === 'inapp'

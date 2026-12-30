@@ -35,7 +35,9 @@ public class PublicCitizenController {
     private final AntiSabotageService antiSabotageService;
     private final AuditLogService auditLogService;
     private final LlmClient llmClient;
+    private final String provinceName;
     private final String unitName;
+    private final String unitAddress;
     private final String hotline;
 
     public PublicCitizenController(AreaRepository areaRepository,
@@ -47,8 +49,10 @@ public class PublicCitizenController {
                                    AntiSabotageService antiSabotageService,
                                    AuditLogService auditLogService,
                                    LlmClient llmClient,
-                                   @Value("${app.unit.name:CÔNG AN XÃ TÂN PHÚ}") String unitName,
-                                   @Value("${app.unit.hotline:113}") String hotline) {
+                                   @Value("${app.unit.province-name:CÔNG AN TỈNH ĐỒNG NAI}") String provinceName,
+                                   @Value("${app.unit.name:ĐỒN CA KCN BẮC ĐỒNG PHÚ}") String unitName,
+                                   @Value("${app.unit.address:Đường N4, KCN Bắc Đồng Phú, Khu phố Tân An, Phường Đồng Phú, Tỉnh Đồng Nai}") String unitAddress,
+                                   @Value("${app.unit.hotline:02713.871.113}") String hotline) {
         this.areaRepository = areaRepository;
         this.reportRepository = reportRepository;
         this.legalRagService = legalRagService;
@@ -58,21 +62,25 @@ public class PublicCitizenController {
         this.antiSabotageService = antiSabotageService;
         this.auditLogService = auditLogService;
         this.llmClient = llmClient;
+        this.provinceName = provinceName;
         this.unitName = unitName;
+        this.unitAddress = unitAddress;
         this.hotline = hotline;
     }
 
     @GetMapping("/health-info")
     public Map<String, Object> healthInfo() {
-        return Map.of(
-                "status", "UP",
-                "service", "Trợ lý ảo Công an xã số",
-                "unitName", unitName,
-                "hotline", hotline,
-                "aiMode", llmClient.getActiveMode(),
-                "aiModel", llmClient.getActiveModelLabel(),
-                "piiProtection", "AES-256-GCM + PII Masking + EXIF Strip + Geofencing"
-        );
+        Map<String, Object> info = new LinkedHashMap<>();
+        info.put("status", "UP");
+        info.put("service", "Trợ lý ảo Đồn CA KCN Bắc Đồng Phú");
+        info.put("provinceName", provinceName);
+        info.put("unitName", unitName);
+        info.put("unitAddress", unitAddress);
+        info.put("hotline", hotline);
+        info.put("aiMode", llmClient.getActiveMode());
+        info.put("aiModel", llmClient.getActiveModelLabel());
+        info.put("piiProtection", "AES-256-GCM + PII Masking + EXIF Strip + Geofencing");
+        return info;
     }
 
     @GetMapping("/areas")
@@ -98,11 +106,11 @@ public class PublicCitizenController {
     @GetMapping("/quick-questions")
     public List<String> quickQuestions() {
         return List.of(
-                "Đăng ký tạm trú cần những giấy tờ gì?",
+                "Khai báo tạm trú cho người nước ngoài theo Thông tư 87/2026 trong bao lâu?",
+                "Quy định giấy phép lao động cho người nước ngoài theo Nghị định 393/2026?",
+                "Đăng ký tạm trú cho công nhân ở trọ cần những giấy tờ gì?",
                 "Chủ nhà trọ thông báo lưu trú cho khách như thế nào?",
-                "Xin Giấy xác nhận thông tin cư trú CT07 mất bao lâu?",
-                "Đăng ký tài khoản định danh VNeID mức 2 ở đâu?",
-                "Thủ tục đăng ký thường trú cần điều kiện gì?"
+                "Xin Giấy xác nhận thông tin cư trú CT07 mất bao lâu?"
         );
     }
 

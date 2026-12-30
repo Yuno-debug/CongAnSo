@@ -1,11 +1,25 @@
 {
-  "name": "Trợ lý ảo Công an xã số",
-  "short_name": "CA Xã Số",
-  "description": "Ứng dụng hỗ trợ Nhân dân tra cứu TTHC, gửi tin báo ANTT và hỗ trợ nghiệp vụ Công an cấp xã",
+  "name": "Đồn CA KCN Bắc Đồng Phú",
+  "short_name": "CA KCN BĐP",
+  "description": "Ứng dụng hỗ trợ Nhân dân tra cứu TTHC, gửi tin báo ANTT và hỗ trợ nghiệp vụ Đồn Công an KCN Bắc Đồng Phú",
   "start_url": "/",
   "display": "standalone",
   "orientation": "portrait",
-  "theme_color": "#102A43",
+  "theme_color": "#0F2942",
   "background_color": "#F4F6F9",
-  "lang": "vi"
+  "lang": "vi",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
 }

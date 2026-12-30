@@ -17,13 +17,13 @@ import java.util.regex.Pattern;
 @Service
 public class PiiMaskingService {
 
-    // So CCCD 12 chu so hoac CMND 9 chu so
+    // So CCCD 12 chu so
     private static final Pattern CCCD_PATTERN = Pattern.compile("\\b\\d{12}\\b");
     // So dien thoai Viet Nam 10 so bat dau bang 0 hoac +84
     private static final Pattern PHONE_PATTERN = Pattern.compile("(?<!\\d)(?:\\+84|0)(?:3|5|7|8|9)\\d{8}(?!\\d)");
-    // Ho ten viet hoa theo sau danh xung (ong/ba/anh/chi/ho ten/doi tuong)
+    // Ho ten viet hoa theo sau danh xung doc lap (khong bat nham tu "Khong" chua "ong")
     private static final Pattern NAME_PATTERN = Pattern.compile(
-            "(?i)(?:ông|bà|anh|chị|họ\\s*tên|đối\\s*tượng|công\\s*dân)\\s*:?\\s+([A-ZÀÁÂÃÈÉÊÌÍÒÓÔÕÙÚĂĐĨŨƠƯẠ-Ỹ][a-zàáâãèéêìíòóôõùúăđĩũơưạ-ỹ]+(?:\\s+[A-ZÀÁÂÃÈÉÊÌÍÒÓÔÕÙÚĂĐĨŨƠƯẠ-Ỹ][a-zàáâãèéêìíòóôõùúăđĩũơưạ-ỹ]+){1,4})"
+            "(?<![\\p{L}])(?i:ông|bà|anh|chị|họ\\s*tên|đối\\s*tượng|công\\s*dân)\\s*:?\\s+(\\p{Lu}\\p{Ll}+(?:\\s+\\p{Lu}\\p{Ll}+){1,4})"
     );
 
     public MaskResult mask(String rawText) {

@@ -10,8 +10,12 @@ import { COLORS, SHADOW } from '@/theme';
 export default function LandingScreen() {
   const router = useRouter();
   const { user } = useAuth();
-  const [unitName, setUnitName] = useState('CÔNG AN XÃ TÂN PHÚ');
-  const [hotline, setHotline] = useState('113');
+  const [provinceName, setProvinceName] = useState('CÔNG AN TỈNH ĐỒNG NAI');
+  const [unitName, setUnitName] = useState('ĐỒN CA KCN BẮC ĐỒNG PHÚ');
+  const [unitAddress, setUnitAddress] = useState(
+    'Đường N4, KCN Bắc Đồng Phú, Khu phố Tân An, Phường Đồng Phú, Tỉnh Đồng Nai'
+  );
+  const [hotline, setHotline] = useState('02713.871.113');
   const [serverModal, setServerModal] = useState(false);
   const [apiInput, setApiInput] = useState(getApiBaseUrl());
 
@@ -19,7 +23,9 @@ export default function LandingScreen() {
     api
       .getHealthInfo()
       .then((info) => {
+        if (info.provinceName) setProvinceName(info.provinceName);
         if (info.unitName) setUnitName(info.unitName);
+        if (info.unitAddress) setUnitAddress(info.unitAddress);
         if (info.hotline) setHotline(info.hotline);
       })
       .catch(() => {});
@@ -36,8 +42,8 @@ export default function LandingScreen() {
             <Ionicons name="shield-checkmark" size={26} color="#FDE047" />
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={styles.heroUnit}>{unitName}</Text>
-            <Text style={styles.heroTitle}>Kính chào bà con!</Text>
+            <Text style={styles.heroUnit}>{provinceName}</Text>
+            <Text style={styles.heroTitle}>{unitName}</Text>
           </View>
           <Pressable
             style={({ pressed }) => [styles.settingsBtn, pressed && { opacity: 0.7 }]}
@@ -50,8 +56,19 @@ export default function LandingScreen() {
         </View>
 
         <Text style={styles.heroSub}>
-          Cổng hỗ trợ trực tuyến Công an xã số. Bà con có thể hỏi thủ tục hành chính, gửi phản ánh an ninh trật tự hoặc tra cứu tiến độ ngay mà không cần đăng nhập.
+          Cổng hỗ trợ trực tuyến dành cho Nhân dân, công nhân và doanh nghiệp tại KCN Bắc Đồng Phú. Tra cứu thủ tục tạm trú, người nước ngoài và gửi tin báo ANTT ngay không cần đăng nhập.
         </Text>
+        <Pressable
+          style={styles.addressRow}
+          onPress={() =>
+            Linking.openURL(
+              'https://www.google.com/maps/dir/?api=1&destination=11.47351,106.88268&travelmode=driving'
+            ).catch(() => {})
+          }
+        >
+          <Ionicons name="location-outline" size={14} color="#FDE047" />
+          <Text style={styles.heroAddress}>{unitAddress}</Text>
+        </Pressable>
 
         {/* Nut hanh dong nhanh noi bat ngay tren Landing Hero */}
         <View style={styles.heroCtaRow}>
@@ -128,7 +145,7 @@ export default function LandingScreen() {
             <Ionicons name="call-outline" size={24} color={COLORS.gold} />
           </View>
           <Text style={styles.tileTitle}>Gọi trực ban gấp</Text>
-          <Text style={styles.tileDesc}>Đường dây nóng khẩn cấp {hotline}</Text>
+          <Text style={styles.tileDesc}>Trực ban Đồn {hotline}</Text>
         </Pressable>
       </View>
 
@@ -152,7 +169,7 @@ export default function LandingScreen() {
       </View>
 
       {/* Cong danh rieng cho can bo */}
-      <Text style={styles.sectionTitle}>Dành cho cán bộ Công an xã</Text>
+      <Text style={styles.sectionTitle}>Dành cho cán bộ Đồn Công an KCN</Text>
       <Pressable
         style={({ pressed }) => [styles.officerCard, pressed && styles.cardPressed]}
         onPress={() => router.push(user ? '/officer/dashboard' : '/officer/login')}
@@ -162,10 +179,10 @@ export default function LandingScreen() {
         </View>
         <View style={{ flex: 1 }}>
           <Text style={styles.officerTitle}>
-            {user ? `Cán bộ ${user.fullName}` : 'Đăng nhập Cổng nghiệp vụ'}
+            {user ? user.fullName : 'Đăng nhập Cổng nghiệp vụ'}
           </Text>
           <Text style={styles.officerDesc}>
-            Quản lý tin báo địa bàn, bản đồ điểm nóng, quét QR CCCD và lập biên bản điện tử
+            Quản lý tin báo, sổ tay 70 doanh nghiệp KCN, bản đồ điểm nóng và lập biên bản điện tử
           </Text>
         </View>
         <Ionicons name="arrow-forward" size={20} color="#FDE047" />
@@ -242,6 +259,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   heroSub: { color: '#DCE6F1', fontSize: 13.5, lineHeight: 20, marginTop: 12 },
+  addressRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 5, marginTop: 8 },
+  heroAddress: { flex: 1, color: '#CBD5E1', fontSize: 11.5, lineHeight: 16, textDecorationLine: 'underline' },
   heroCtaRow: { flexDirection: 'row', gap: 10, marginTop: 16 },
   heroPrimaryBtn: {
     flex: 1,

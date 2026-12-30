@@ -63,7 +63,7 @@ export async function downloadAndOpenDocx(
   if (await Sharing.isAvailableAsync()) {
     await Sharing.shareAsync(localUri, {
       mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-      dialogTitle: 'Mở hoặc gửi Biên bản Công an xã (.docx)',
+      dialogTitle: 'Mở hoặc gửi Biên bản Đồn CA KCN (.docx)',
     });
   }
 }
