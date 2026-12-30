@@ -1,6 +1,7 @@
 import { Platform } from 'react-native';
 import * as FileSystem from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
+import { bytesToBase64 } from '@/lib/api';
 
 /**
  * Tai & mo file Bien ban Word (.docx) tren ca Android APK lan iPhone Safari PWA.
@@ -48,13 +49,7 @@ export async function downloadAndOpenDocx(
     throw new Error('Không thể tạo file biên bản Word.');
   }
   const buffer = await res.arrayBuffer();
-  const bytes = new Uint8Array(buffer);
-  let binary = '';
-  for (let i = 0; i < bytes.byteLength; i++) {
-    binary += String.fromCharCode(bytes[i]);
-  }
-  // Base64 encode cho FileSystem
-  const base64 = globalThis.btoa(binary);
+  const base64 = bytesToBase64(new Uint8Array(buffer));
   const localUri = `${FileSystem.cacheDirectory}${fileName}`;
   await FileSystem.writeAsStringAsync(localUri, base64, {
     encoding: FileSystem.EncodingType.Base64,

@@ -14,6 +14,7 @@
     },
     "android": {
       "package": "vn.congan.xaso",
+      "versionCode": 1,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#0F2942"

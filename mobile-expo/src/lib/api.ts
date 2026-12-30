@@ -22,7 +22,27 @@ function detectDefaultBaseUrl(): string {
     }
     return 'http://localhost:8080';
   }
-  return Platform.OS === 'android' ? 'http://10.0.2.2:8080' : 'http://localhost:8080';
+  if (Platform.OS === 'android' || Platform.OS === 'ios') {
+    return 'https://donca-kcn-bacdongphu.onrender.com';
+  }
+  return 'http://localhost:8080';
+}
+
+const B64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
+export function bytesToBase64(bytes: Uint8Array): string {
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 3) {
+    const b0 = bytes[i];
+    const b1 = i + 1 < bytes.length ? bytes[i + 1] : 0;
+    const b2 = i + 2 < bytes.length ? bytes[i + 2] : 0;
+    const triple = (b0 << 16) | (b1 << 8) | b2;
+    out += B64_CHARS[(triple >> 18) & 0x3f];
+    out += B64_CHARS[(triple >> 12) & 0x3f];
+    out += i + 1 < bytes.length ? B64_CHARS[(triple >> 6) & 0x3f] : '=';
+    out += i + 2 < bytes.length ? B64_CHARS[triple & 0x3f] : '=';
+  }
+  return out;
 }
 
 const DEFAULT_BASE_URL = detectDefaultBaseUrl();
@@ -357,11 +377,6 @@ export const api = {
     });
     if (!res.ok) return null;
     const buffer = await res.arrayBuffer();
-    const bytes = new Uint8Array(buffer);
-    let binary = '';
-    for (let i = 0; i < bytes.byteLength; i++) {
-      binary += String.fromCharCode(bytes[i]);
-    }
-    return `data:image/jpeg;base64,${globalThis.btoa(binary)}`;
+    return `data:image/jpeg;base64,${bytesToBase64(new Uint8Array(buffer))}`;
   },
 };
