@@ -1,18 +1,25 @@
 package vn.congan.xaso.controller;
 
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 import vn.congan.xaso.entity.AuditLog;
 import vn.congan.xaso.entity.BlockedIp;
 import vn.congan.xaso.entity.CitizenReport;
+import vn.congan.xaso.entity.Enterprise;
 import vn.congan.xaso.repository.AuditLogRepository;
 import vn.congan.xaso.repository.BlockedIpRepository;
 import vn.congan.xaso.repository.CitizenReportRepository;
+import vn.congan.xaso.repository.EnterpriseRepository;
 import vn.congan.xaso.security.JwtAuthFilter.OfficerPrincipal;
 import vn.congan.xaso.service.AuditLogService;
+import vn.congan.xaso.service.EnterpriseExcelImporter;
 
+import java.io.IOException;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -24,15 +31,21 @@ public class CommanderController {
     private final AuditLogRepository auditLogRepository;
     private final CitizenReportRepository reportRepository;
     private final BlockedIpRepository blockedIpRepository;
+    private final EnterpriseRepository enterpriseRepository;
+    private final EnterpriseExcelImporter enterpriseExcelImporter;
     private final AuditLogService auditLogService;
 
     public CommanderController(AuditLogRepository auditLogRepository,
                                CitizenReportRepository reportRepository,
                                BlockedIpRepository blockedIpRepository,
+                               EnterpriseRepository enterpriseRepository,
+                               EnterpriseExcelImporter enterpriseExcelImporter,
                                AuditLogService auditLogService) {
         this.auditLogRepository = auditLogRepository;
         this.reportRepository = reportRepository;
         this.blockedIpRepository = blockedIpRepository;
+        this.enterpriseRepository = enterpriseRepository;
+        this.enterpriseExcelImporter = enterpriseExcelImporter;
         this.auditLogService = auditLogService;
     }
 
@@ -106,6 +119,38 @@ public class CommanderController {
                 "message", ipWasBlocked
                         ? "Đã đánh dấu tin báo giả và tạm khóa địa chỉ nguồn gửi tin."
                         : "Đã đánh dấu tin báo giả và lưu nhật ký truy vết."
+        ));
+    }
+
+    /**
+     * Truong don (2FA) nap danh sach doanh nghiep KCN tu file Excel (.xls/.xlsx) truc tiep len Cloud DB.
+     * SDT lien he duoc ma hoa AES-256 tu dong truoc khi luu xuong PostgreSQL.
+     */
+    @PostMapping(value = "/enterprises/import-excel", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Transactional
+    public ResponseEntity<?> importEnterprisesExcel(
+            @RequestParam("file") MultipartFile file,
+            @AuthenticationPrincipal OfficerPrincipal principal,
+            HttpServletRequest httpReq) throws IOException {
+        if (file == null || file.isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Vui lòng chọn tệp Excel (.xls hoặc .xlsx)."));
+        }
+        List<Enterprise> imported = enterpriseExcelImporter.importFromStream(file.getInputStream());
+        if (imported.isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Không đọc được danh sách doanh nghiệp từ tệp Excel này."));
+        }
+        enterpriseRepository.deleteAll();
+        enterpriseRepository.flush();
+        enterpriseRepository.saveAll(imported);
+
+        auditLogService.record(principal.username(), principal.role(), "IMPORT_ENTERPRISES",
+                "enterprises:" + imported.size(),
+                "Nạp mới " + imported.size() + " doanh nghiệp KCN từ tệp Excel (đã mã hóa AES-256 thông tin liên hệ)",
+                httpReq);
+
+        return ResponseEntity.ok(Map.of(
+                "imported", imported.size(),
+                "message", "Đã nạp thành công " + imported.size() + " doanh nghiệp KCN Bắc Đồng Phú vào cơ sở dữ liệu bảo mật."
         ));
     }
 

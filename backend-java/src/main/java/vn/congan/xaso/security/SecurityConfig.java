@@ -49,6 +49,8 @@ public class SecurityConfig {
                         .requestMatchers("/api/public/**", "/api/auth/**", "/actuator/health", "/h2-console/**").permitAll()
                         .requestMatchers("/api/commander/**").hasRole("CHI_HUY")
                         .requestMatchers("/api/officer/**").hasAnyRole("CHI_HUY", "CSKV", "TIEP_DAN")
+                        .requestMatchers("/api/**").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/**").permitAll()
                         .anyRequest().authenticated()
                 )
                 .addFilterBefore(rateLimitFilter, UsernamePasswordAuthenticationFilter.class)

@@ -9,6 +9,7 @@ import vn.congan.xaso.entity.OfficerUser;
 
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.Date;
 
 @Service
@@ -20,7 +21,15 @@ public class JwtService {
     public JwtService(
             @Value("${app.security.jwt-secret}") String secret,
             @Value("${app.security.jwt-expiration-ms:28800000}") long expirationMs) {
-        this.signingKey = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+        byte[] raw = secret.getBytes(StandardCharsets.UTF_8);
+        if (raw.length < 32) {
+            try {
+                raw = MessageDigest.getInstance("SHA-256").digest(raw);
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        }
+        this.signingKey = Keys.hmacShaKeyFor(raw);
         this.expirationMs = expirationMs;
     }
 

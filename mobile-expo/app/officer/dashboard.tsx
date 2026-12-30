@@ -291,6 +291,36 @@ export default function OfficerDashboardScreen() {
     }
   };
 
+  const [enterpriseUploading, setEnterpriseUploading] = useState(false);
+
+  const handleImportEnterpriseExcel = () => {
+    if (!token || Platform.OS !== 'web' || typeof document === 'undefined') return;
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.xls,.xlsx,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    input.onchange = async () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      setEnterpriseUploading(true);
+      setStatusMsg(null);
+      try {
+        const res = await api.importEnterprisesExcel(file, token);
+        setStatusMsg(res.message);
+        const refreshed = await api.getEnterprises(
+          { zone: enterpriseZone, fdiOnly: enterpriseFdiOnly, q: enterpriseSearch },
+          token
+        );
+        setEnterpriseData(refreshed);
+        api.getAuditLogs(token).then(setAuditLogs).catch(() => {});
+      } catch (e: unknown) {
+        setStatusMsg(e instanceof Error ? e.message : 'Không thể nạp tệp Excel doanh nghiệp.');
+      } finally {
+        setEnterpriseUploading(false);
+      }
+    };
+    input.click();
+  };
+
   const handleInspectEnterprise = (ent: EnterpriseItem) => {
     setLogType('KIEM_TRA_CU_TRU');
     const matchedArea = hotspots.find((h) =>
@@ -835,7 +865,20 @@ export default function OfficerDashboardScreen() {
 
         {tab === 'enterprises' ? (
           <View style={{ gap: 12 }}>
-            <Text style={styles.sectionTitle}>Sổ tay Doanh nghiệp KCN Bắc Đồng Phú</Text>
+            <View style={styles.rowBetween}>
+              <Text style={styles.sectionTitle}>Sổ tay Doanh nghiệp KCN Bắc Đồng Phú</Text>
+              {user.role === 'CHI_HUY' && Platform.OS === 'web' ? (
+                <Pressable
+                  style={styles.secondaryBtn}
+                  onPress={handleImportEnterpriseExcel}
+                  disabled={enterpriseUploading}
+                >
+                  <Text style={styles.secondaryBtnText}>
+                    {enterpriseUploading ? 'Đang nạp...' : 'Nạp Excel (.xls)'}
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
 
             {enterpriseData ? (
               <View style={styles.kpiRow}>

@@ -1,6 +1,5 @@
 package vn.congan.xaso.service;
 
-import org.apache.poi.hssf.usermodel.HSSFWorkbook;
 import org.apache.poi.ss.usermodel.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -14,8 +13,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Doc truc tiep file Excel danh sach doanh nghiep KCN Bac Dong Phu (.xls) tu thu muc cuc bo
- * (da chan boi .gitignore, khong dua SDT that vao source code GitHub).
+ * Doc truc tiep file Excel danh sach doanh nghiep KCN Bac Dong Phu (.xls/.xlsx) tu thu muc cuc bo
+ * hoac tu tinh nang upload bao mat 2FA cua Truong don (khong dua SDT that vao source code GitHub).
  */
 @Service
 public class EnterpriseExcelImporter {
@@ -23,17 +22,25 @@ public class EnterpriseExcelImporter {
     private static final Logger log = LoggerFactory.getLogger(EnterpriseExcelImporter.class);
 
     public List<Enterprise> importFromXls(Path xlsPath) {
-        List<Enterprise> list = new ArrayList<>();
         if (xlsPath == null || !Files.exists(xlsPath)) {
             log.info("Khong tim thay file Excel doanh nghiep tai {}, dung du lieu mau an toan.", xlsPath);
-            return list;
+            return new ArrayList<>();
         }
+        try (InputStream is = Files.newInputStream(xlsPath)) {
+            return importFromStream(is);
+        } catch (Exception ex) {
+            log.warn("Loi doc file Excel doanh nghiep {}: {}", xlsPath, ex.getMessage());
+            return new ArrayList<>();
+        }
+    }
 
+    public List<Enterprise> importFromStream(InputStream is) {
+        List<Enterprise> list = new ArrayList<>();
         DataFormatter fmt = new DataFormatter();
         String currentZoneCode = "KHU_A_TMDV";
         String currentZoneName = "Khu A - Thương mại Dịch vụ";
 
-        try (InputStream is = Files.newInputStream(xlsPath); Workbook wb = new HSSFWorkbook(is)) {
+        try (Workbook wb = WorkbookFactory.create(is)) {
             Sheet sheet = wb.getSheetAt(0);
             Enterprise lastEnterprise = null;
 
@@ -113,7 +120,7 @@ public class EnterpriseExcelImporter {
             }
             log.info("Da nap {} doanh nghiep KCN Bac Dong Phu tu file Excel.", list.size());
         } catch (Exception ex) {
-            log.warn("Loi doc file Excel doanh nghiep {}: {}", xlsPath, ex.getMessage());
+            log.warn("Loi doc luong Excel doanh nghiep: {}", ex.getMessage());
         }
         return list;
     }

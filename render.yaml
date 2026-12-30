@@ -1,0 +1,29 @@
+services:
+  - type: web
+    name: donca-kcn-bacdongphu
+    runtime: docker
+    region: singapore
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/public/health-info
+    envVars:
+      - key: SPRING_DATASOURCE_URL
+        sync: false
+      - key: POSTGRES_USER
+        sync: false
+      - key: POSTGRES_PASSWORD
+        sync: false
+      - key: APP_AI_MODE
+        value: OPENAI_COMPATIBLE
+      - key: APP_AI_BASE_URL
+        value: https://generativelanguage.googleapis.com/v1beta/openai
+      - key: APP_AI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: APP_AI_API_KEY
+        sync: false
+      - key: APP_JWT_SECRET
+        generateValue: true
+      - key: APP_AES_SECRET
+        generateValue: true
+      - key: APP_CORS_ORIGINS
+        value: "*"

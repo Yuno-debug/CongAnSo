@@ -1,0 +1,11 @@
+.git
+.env
+.env.*
+!.env.example
+docs/
+backend-java/target/
+backend-java/data/
+mobile-expo/node_modules/
+mobile-expo/.expo/
+mobile-expo/dist/
+*.log

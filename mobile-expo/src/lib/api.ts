@@ -337,6 +337,20 @@ export const api = {
   getBlockedIps: (token: string) => request<BlockedIpItem[]>('/api/commander/blocked-ips', { token }),
   unblockIp: (id: number, token: string) =>
     request<{ message: string }>(`/api/commander/blocked-ips/${id}`, { method: 'DELETE', token }),
+  importEnterprisesExcel: async (file: File, token: string) => {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    const res = await fetch(`${runtimeBaseUrl}/api/commander/enterprises/import-excel`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: form,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || `Lỗi nạp tệp Excel (${res.status})`);
+    }
+    return data as { imported: number; message: string };
+  },
   fetchReportPhotoDataUrl: async (id: number, token: string): Promise<string | null> => {
     const res = await fetch(`${runtimeBaseUrl}/api/officer/reports/${id}/photo`, {
       headers: { Authorization: `Bearer ${token}` },
