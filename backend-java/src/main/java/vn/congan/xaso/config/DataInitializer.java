@@ -13,7 +13,7 @@ import java.time.LocalDate;
 import java.util.List;
 
 /**
- * Khoi tao du lieu cho Don Cong an KCN Bac Dong Phu (Cong an tinh Dong Nai):
+ * Khoi tao du lieu cho Don Cong an KCN Bac Dong Phu (Cong an Thanh pho Dong Nai):
  * - 3 phan khu dia ban KCN Bac Dong Phu (Khu A TM-DV, Khu A San xuat CN, Khu B)
  * - Kho phap luat cong khai + 2 chuyen de moi 2026 (TT 87/2026/TT-BCA & ND 393/2026/ND-CP)
  * - Nap 70 doanh nghiep tu file Excel cuc bo (ma hoa AES-256-GCM cot lien lac)
@@ -150,7 +150,23 @@ public class DataInitializer implements CommandLineRunner {
     }
 
     private void seedLegalKnowledgeBase() {
-        if (legalChunkRepository.count() > 0) return;
+        if (legalChunkRepository.count() > 0) {
+            // Tu dong dong bo dia danh hanh chinh moi (Thanh pho Dong Nai) cho DB da ton tai
+            List<LegalChunk> existing = legalChunkRepository.findAll();
+            boolean changed = false;
+            for (LegalChunk c : existing) {
+                if (c.getContent() != null && (c.getContent().contains("tỉnh Đồng Nai") || c.getContent().contains("Tỉnh Đồng Nai"))) {
+                    c.setContent(c.getContent().replace("tỉnh Đồng Nai", "Thành phố Đồng Nai").replace("Tỉnh Đồng Nai", "Thành phố Đồng Nai"));
+                    changed = true;
+                }
+                if (c.getFeeInfo() != null && (c.getFeeInfo().contains("tỉnh Đồng Nai") || c.getFeeInfo().contains("Tỉnh Đồng Nai"))) {
+                    c.setFeeInfo(c.getFeeInfo().replace("tỉnh Đồng Nai", "Thành phố Đồng Nai").replace("Tỉnh Đồng Nai", "Thành phố Đồng Nai"));
+                    changed = true;
+                }
+            }
+            if (changed) legalChunkRepository.saveAll(existing);
+            return;
+        }
 
         List<LegalChunk> chunks = List.of(
                 createChunk(
@@ -171,7 +187,7 @@ public class DataInitializer implements CommandLineRunner {
                         LegalChunk.Audience.ALL,
                         "Theo Mục 3 Chương XI (Điều 151 đến Điều 157) Bộ luật Lao động 2019 và Nghị định 393/2026/NĐ-CP (ban hành 20/10/2026, có hiệu lực từ 05/12/2026, thay thế Nghị định 219/2025/NĐ-CP):\n- Người lao động nước ngoài làm việc tại các doanh nghiệp trong KCN phải đủ 18 tuổi, có năng lực hành vi dân sự đầy đủ, có trình độ chuyên môn/kỹ thuật/tay nghề, đủ sức khỏe, không thuộc diện đang chấp hành hình phạt hoặc chưa xóa án tích, và phải có Giấy phép lao động do cơ quan nhà nước có thẩm quyền cấp (trừ các trường hợp được miễn giấy phép lao động theo Điều 154 Bộ luật Lao động 2019 và Nghị định 393/2026/NĐ-CP).\n- Doanh nghiệp sử dụng lao động nước ngoài tại KCN Bắc Đồng Phú phải giải trình nhu cầu sử dụng, nộp hồ sơ cấp/gia hạn giấy phép lao động đúng quy định và phối hợp Đồn CA KCN quản lý cư trú, ANTT.",
                         "Giấy phép lao động còn hiệu lực hoặc Giấy xác nhận không thuộc diện cấp giấy phép lao động (Điều 154 BLLĐ 2019)|Hộ chiếu còn thời hạn và hợp đồng lao động/quyết định bổ nhiệm|Giấy khám sức khỏe & lý lịch tư pháp theo Nghị định 393/2026/NĐ-CP|Khai báo tạm trú đầy đủ với Đồn CA KCN theo Thông tư 87/2026/TT-BCA",
-                        "Theo quy định lệ phí cấp GPLĐ của HĐND tỉnh Đồng Nai",
+                        "Theo quy định lệ phí cấp GPLĐ của HĐND Thành phố Đồng Nai",
                         "Theo thời hạn thẩm định tại Nghị định 393/2026/NĐ-CP",
                         "lao dong nuoc ngoai, giay phep lao dong, gpld, nghi dinh 393, 393/2026, 219/2025, bo luat lao dong 2019, dieu 151, dieu 154, dieu 157, mien giay phep lao dong, chuyen gia fdi"
                 ),
@@ -213,7 +229,7 @@ public class DataInitializer implements CommandLineRunner {
                         "Trình tự tiếp nhận, xử lý ban đầu tố giác, tin báo về tội phạm tại Đồn Công an / Công an cấp xã",
                         "to_giac",
                         LegalChunk.Audience.OFFICER,
-                        "Khi tiếp nhận tố giác, tin báo về tội phạm (trực tiếp, qua đường dây nóng 02713.871.113, hoặc qua ứng dụng số), Đồn CA KCN thực hiện 4 bước:\n- Bước 1: Lập Biên bản tiếp nhận nguồn tin về tội phạm, bảo vệ bí mật người báo tin nếu yêu cầu ẩn danh.\n- Bước 2: Trường hợp khẩn cấp/quả tang cử ngay tổ tuần tra bảo vệ hiện trường, cấp cứu người bị hại, giữ người phạm tội quả tang.\n- Bước 3: Lấy lời khai ban đầu, trích xuất camera doanh nghiệp/KCN, thu giữ niêm phong vật chứng tạm thời.\n- Bước 4: Chuyển toàn bộ hồ sơ ban đầu cho Cơ quan CSĐT Công an tỉnh Đồng Nai trong thời hạn không quá 24 giờ.",
+                        "Khi tiếp nhận tố giác, tin báo về tội phạm (trực tiếp, qua đường dây nóng 02713.871.113, hoặc qua ứng dụng số), Đồn CA KCN thực hiện 4 bước:\n- Bước 1: Lập Biên bản tiếp nhận nguồn tin về tội phạm, bảo vệ bí mật người báo tin nếu yêu cầu ẩn danh.\n- Bước 2: Trường hợp khẩn cấp/quả tang cử ngay tổ tuần tra bảo vệ hiện trường, cấp cứu người bị hại, giữ người phạm tội quả tang.\n- Bước 3: Lấy lời khai ban đầu, trích xuất camera doanh nghiệp/KCN, thu giữ niêm phong vật chứng tạm thời.\n- Bước 4: Chuyển toàn bộ hồ sơ ban đầu cho Cơ quan CSĐT Công an Thành phố Đồng Nai trong thời hạn không quá 24 giờ.",
                         "Bước 1: Lập Biên bản tiếp nhận nguồn tin về tội phạm|Bước 2: Bảo vệ hiện trường & giữ bí mật người tố giác|Bước 3: Trích xuất camera KCN, bảo toàn chứng cứ/sao kê|Bước 4: Chuyển Cơ quan CSĐT có thẩm quyền trong 24 giờ",
                         "Không thu phí",
                         "Chuyển Cơ quan CSĐT trong vòng 24 giờ",

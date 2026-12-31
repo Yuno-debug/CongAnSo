@@ -24,8 +24,8 @@ spring:
 app:
   unit:
     name: ${APP_UNIT_NAME:ĐỒN CA KCN BẮC ĐỒNG PHÚ}
-    province-name: ${APP_PROVINCE_NAME:CÔNG AN TỈNH ĐỒNG NAI}
-    address: ${APP_UNIT_ADDRESS:Đường N4, KCN Bắc Đồng Phú, Khu phố Tân An, Phường Đồng Phú, Tỉnh Đồng Nai}
+    province-name: ${APP_PROVINCE_NAME:CÔNG AN THÀNH PHỐ ĐỒNG NAI}
+    address: ${APP_UNIT_ADDRESS:Đường N4, KCN Bắc Đồng Phú, Khu phố Tân An, Phường Đồng Phú, Thành phố Đồng Nai}
     hotline: ${APP_UNIT_HOTLINE:02713.871.113}
     center-lat: ${APP_UNIT_CENTER_LAT:11.47351}
     center-lng: ${APP_UNIT_CENTER_LNG:106.88268}

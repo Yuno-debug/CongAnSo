@@ -49,9 +49,9 @@ public class PublicCitizenController {
                                    AntiSabotageService antiSabotageService,
                                    AuditLogService auditLogService,
                                    LlmClient llmClient,
-                                   @Value("${app.unit.province-name:CÔNG AN TỈNH ĐỒNG NAI}") String provinceName,
+                                   @Value("${app.unit.province-name:CÔNG AN THÀNH PHỐ ĐỒNG NAI}") String provinceName,
                                    @Value("${app.unit.name:ĐỒN CA KCN BẮC ĐỒNG PHÚ}") String unitName,
-                                   @Value("${app.unit.address:Đường N4, KCN Bắc Đồng Phú, Khu phố Tân An, Phường Đồng Phú, Tỉnh Đồng Nai}") String unitAddress,
+                                   @Value("${app.unit.address:Đường N4, KCN Bắc Đồng Phú, Khu phố Tân An, Phường Đồng Phú, Thành phố Đồng Nai}") String unitAddress,
                                    @Value("${app.unit.hotline:02713.871.113}") String hotline) {
         this.areaRepository = areaRepository;
         this.reportRepository = reportRepository;

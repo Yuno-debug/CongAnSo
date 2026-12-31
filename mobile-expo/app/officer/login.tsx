@@ -54,7 +54,7 @@ export default function OfficerLoginScreen() {
           <View style={styles.badgeCircle}>
             <Ionicons name="shield-checkmark" size={30} color="#FDE047" />
           </View>
-          <Text style={styles.orgText}>CÔNG AN TỈNH ĐỒNG NAI</Text>
+          <Text style={styles.orgText}>CÔNG AN THÀNH PHỐ ĐỒNG NAI</Text>
           <Text style={styles.title}>Đồn CA KCN Bắc Đồng Phú</Text>
           <Text style={styles.sub}>Đăng nhập cán bộ bằng tài khoản ngành và mã xác thực hai lớp</Text>
         </View>

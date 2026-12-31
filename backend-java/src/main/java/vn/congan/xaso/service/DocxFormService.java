@@ -30,7 +30,7 @@ public class DocxFormService {
             LlmClient llmClient,
             ObjectMapper objectMapper,
             @Value("${app.unit.name:ĐỒN CA KCN BẮC ĐỒNG PHÚ}") String unitName,
-            @Value("${app.unit.province-name:CÔNG AN TỈNH ĐỒNG NAI}") String provinceName) {
+            @Value("${app.unit.province-name:CÔNG AN THÀNH PHỐ ĐỒNG NAI}") String provinceName) {
         this.piiMaskingService = piiMaskingService;
         this.llmClient = llmClient;
         this.objectMapper = objectMapper;
@@ -270,7 +270,7 @@ public class DocxFormService {
             if (dot > 0) end = Math.min(end, dot);
             return sub.substring(0, Math.min(end, 100)).trim();
         }
-        return "KCN Bắc Đồng Phú, Phường Đồng Phú, Tỉnh Đồng Nai";
+        return "KCN Bắc Đồng Phú, Phường Đồng Phú, Thành phố Đồng Nai";
     }
 
     private String safe(String v, String fallback) {

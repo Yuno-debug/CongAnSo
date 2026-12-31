@@ -10,10 +10,10 @@ import { COLORS, SHADOW } from '@/theme';
 export default function LandingScreen() {
   const router = useRouter();
   const { user } = useAuth();
-  const [provinceName, setProvinceName] = useState('CÔNG AN TỈNH ĐỒNG NAI');
+  const [provinceName, setProvinceName] = useState('CÔNG AN THÀNH PHỐ ĐỒNG NAI');
   const [unitName, setUnitName] = useState('ĐỒN CA KCN BẮC ĐỒNG PHÚ');
   const [unitAddress, setUnitAddress] = useState(
-    'Đường N4, KCN Bắc Đồng Phú, Khu phố Tân An, Phường Đồng Phú, Tỉnh Đồng Nai'
+    'Đường N4, KCN Bắc Đồng Phú, Khu phố Tân An, Phường Đồng Phú, Thành phố Đồng Nai'
   );
   const [hotline, setHotline] = useState('02713.871.113');
   const [serverModal, setServerModal] = useState(false);

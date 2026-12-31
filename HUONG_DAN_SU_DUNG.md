@@ -1,8 +1,8 @@
 # TÀI LIỆU HƯỚNG DẪN SỬ DỤNG
 ## HỆ THỐNG TRỢ LÝ ẢO "ĐỒN CÔNG AN KCN BẮC ĐỒNG PHÚ"
 
-- **Đơn vị chủ quản:** Công an tỉnh Đồng Nai — Đồn Công an KCN Bắc Đồng Phú
-- **Địa chỉ trụ sở:** Đường N4, KCN Bắc Đồng Phú, Khu phố Tân An, Phường Đồng Phú, Tỉnh Đồng Nai
+- **Đơn vị chủ quản:** Công an Thành phố Đồng Nai — Đồn Công an KCN Bắc Đồng Phú
+- **Địa chỉ trụ sở:** Đường N4, KCN Bắc Đồng Phú, Khu phố Tân An, Phường Đồng Phú, Thành phố Đồng Nai
 - **Đường dây nóng trực ban:** `02713.871.113`
 - **Đường dẫn truy cập trực tuyến 24/7:** `https://donca-kcn-bacdongphu.onrender.com`
 - **Nền tảng hỗ trợ:** iPhone (Safari Web App — Thêm vào Màn hình chính), Android (Trình duyệt Chrome / Tệp cài đặt `.apk`), Máy tính (Chrome / Edge / Safari).
